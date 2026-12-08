@@ -293,21 +293,19 @@ int main(int argc, char** argv) {
 #ifdef GC_KNOB18
     const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
 #else
-    const char* pages[] = {"now", "battery", "solar", "ac", "tanks", "today", "history", "info"};
+    const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif
     for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
       if (!strcmp(argv[2], pages[i])) ui::showPage(i);
 #ifndef GC_KNOB18
-    if (!strcmp(argv[2], "history7")) ui::showPage(6), ui::setRanges(7);
-    if (!strcmp(argv[2], "history30")) ui::showPage(6), ui::setRanges(30);
+    if (!strcmp(argv[2], "history7")) ui::showPage(8), ui::setRanges(7);
+    if (!strcmp(argv[2], "history30")) ui::showPage(8), ui::setRanges(30);
 #endif
   }
-#ifdef GC_KNOB18
   // SIM_WIFIPICK=<view 1 list, 2 password, 3 name, 4 joining>, SIM_KEYPAGE, SIM_TYPED
   if (getenv("SIM_WIFIPICK"))
     ui::simWifiPicker(atoi(getenv("SIM_WIFIPICK")), getenv("SIM_KEYPAGE") ? atoi(getenv("SIM_KEYPAGE")) : 0, "CamperWiFi",
                       getenv("SIM_TYPED") ? getenv("SIM_TYPED") : "");
-#endif
   ui::update();
   for (int i = 0; i < 30; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   ui::update();

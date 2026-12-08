@@ -4,12 +4,14 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p out
 for scene in day shore night bare error setup; do ./build/render $scene now out/$scene.raw; done
-for pg in battery solar ac tanks today history history7 history30 info; do ./build/render day $pg out/p-$pg.raw; done
+for pg in controls battery solar ac tanks sensors today history history7 history30 info; do ./build/render day $pg out/p-$pg.raw; done
 for pg in battery ac tanks; do ./build/render night $pg out/night-$pg.raw; ./build/render shore $pg out/shore-$pg.raw; done
 ./build/render bare battery out/bare-battery.raw
 ./build/render bare solar out/bare-solar.raw
 ./build/render error info out/error-info.raw
 SIM_AP=1 ./build/render setup now out/setup-ap.raw
+SIM_WIFIPICK=1 ./build/render day now out/wifi-list.raw
+SIM_WIFIPICK=2 SIM_TYPED=hello123 ./build/render day now out/wifi-pass.raw
 SIM_LIGHT=1 ./build/render day now out/light.raw
 for p in 1 2 3; do SIM_PALETTE=$p ./build/render day now out/palette$p.raw; SIM_PALETTE=$p SIM_LIGHT=1 ./build/render day now out/palette$p-light.raw; done
 python3 - <<'PY'
@@ -24,4 +26,15 @@ for f in [g for g in glob.glob('out/*.raw') if not g.startswith(('out/round-', '
         px[i % 1024, i // 1024] = (((v >> 11) & 31) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31)
     im.save(f[:-4] + '.png')
 print('rendered 7" screens')
+PY
+# README picture: Now, Controls, Sensors, Battery, History, Wi-Fi picker (half size)
+python3 - <<'PY'
+from PIL import Image
+names = ['day', 'p-controls', 'p-sensors', 'p-battery', 'p-history', 'wifi-list']
+sheet = Image.new('RGB', (2 * 512 + 12, 3 * 300 + 24), (40, 40, 40))
+for i, n in enumerate(names):
+    im = Image.open('out/' + n + '.png').resize((512, 300), Image.LANCZOS)
+    sheet.paste(im, ((i % 2) * 524, (i // 2) * 312))
+sheet.save('../docs/images/screen-7b.png')
+print('wrote docs/images/screen-7b.png')
 PY

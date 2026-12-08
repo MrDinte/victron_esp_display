@@ -23,12 +23,17 @@ Venus OS) over **MQTT**, in one of two ways:
 ## What it shows
 
 - **Now**: battery charge and power, solar, AC input, AC loads and DC loads, with animated flows
+  and round gauges like Venus OS
+- **Controls**: switch the GX device's relays (when their function is Manual) and switch outputs
+  such as a SmartSwitch or GX IO-Extender, plus brightness, theme, colours, dimming and Wi-Fi
 - **Battery**: charge, voltage, current, power, time to go, Ah used, temperature, today's in/out and lowest/highest charge
 - **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
-- **Tanks & temperatures**: fresh/grey/black water, fuel, LPG, plus temperature and humidity sensors
+- **Tanks**: fresh/grey/black water, fuel, LPG
+- **Sensors**: a round gauge per temperature sensor (Bluetooth ones such as Ruuvi too), with humidity and air pressure
 - **Today** and **History** (7" and 4.3"): energy in and out today, the last 24 hours, and 7 or 30 days
-- **Settings**: colours, theme, dimming, firmware updates
+- **Settings**: colours, theme, dimming, firmware updates, and changing Wi-Fi on the screen itself
+  (a list of networks and a keyboard, no phone needed)
 
 The AC input is called **AC** on the screen. On the phone settings page you can call it
 Shore, Grid or Generator instead, or use whatever the GX device says.

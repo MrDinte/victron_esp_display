@@ -1,0 +1,25 @@
+// The 7" and 4.3" screens' Controls and Sensors pages (ui_pages.cpp) and their on-screen
+// Wi-Fi picker (ui_wifi.cpp). The round screen has its own versions in ui_round.cpp.
+#pragma once
+
+#include <lvgl.h>
+
+#include "model.h"
+#include "net.h"
+
+namespace ui {
+
+// Controls: GX relays and switch outputs, then this screen's settings
+void buildControls(lv_obj_t* page);
+void updateControls(const Live& l, const Settings& s);
+// Sensors: a round gauge per temperature sensor (Bluetooth ones like Ruuvi too)
+void buildSensors(lv_obj_t* page);
+void updateSensors(const Live& l, const Settings& s);
+
+// Change Wi-Fi on the screen: a list of networks, a keyboard for the password, then joining.
+// It covers the whole screen; build it last so it sits on top.
+void wifiBuild(lv_obj_t* scr);
+void wifiOpen();
+void wifiUpdate();
+
+}  // namespace ui

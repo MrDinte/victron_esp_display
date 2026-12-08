@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p out
 for scene in day shore night setup; do ./build/render43 $scene now out/43-$scene.raw; done
-for pg in battery solar ac tanks today history history7 info; do ./build/render43 day $pg out/43-p-$pg.raw; done
+for pg in controls battery solar ac tanks sensors today history history7 info; do ./build/render43 day $pg out/43-p-$pg.raw; done
 SIM_AP=1 ./build/render43 setup now out/43-setup-ap.raw
 SIM_LIGHT=1 ./build/render43 day now out/43-light.raw
 python3 - <<'PY'
@@ -21,10 +21,10 @@ for f in glob.glob('out/43-*.raw'):
     im.save(f[:-4] + '.png')
 print('rendered 4.3" screens')
 PY
-# README picture: Now, Battery, Tanks & temperatures, History
+# README picture: Now, Controls, Sensors, History
 python3 - <<'PY'
 from PIL import Image
-names = ['43-day', '43-p-battery', '43-p-tanks', '43-p-history']
+names = ['43-day', '43-p-controls', '43-p-sensors', '43-p-history']
 sheet = Image.new('RGB', (1600 + 16, 960 + 16), (40, 40, 40))
 for i, n in enumerate(names):
     sheet.paste(Image.open('out/' + n + '.png'), ((i % 2) * 816, (i // 2) * 496))

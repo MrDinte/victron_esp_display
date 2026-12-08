@@ -1,7 +1,8 @@
 FILE(GLOB_RECURSE app_sources ${CMAKE_SOURCE_DIR}/src/*.c ${CMAKE_SOURCE_DIR}/src/*.cpp)
 # Each screen has its own board driver and layout; everything else is shared.
 if(GC_BOARD STREQUAL "knob18")
-  list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/board.cpp ${CMAKE_SOURCE_DIR}/src/ui.cpp ${CMAKE_SOURCE_DIR}/src/ui_pages.cpp)
+  list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/board.cpp ${CMAKE_SOURCE_DIR}/src/ui.cpp ${CMAKE_SOURCE_DIR}/src/ui_pages.cpp
+       ${CMAKE_SOURCE_DIR}/src/ui_wifi.cpp)
 else()
   list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/board_knob.cpp ${CMAKE_SOURCE_DIR}/src/ui_round.cpp)
 endif()
