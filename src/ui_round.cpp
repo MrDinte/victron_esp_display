@@ -781,12 +781,13 @@ static void updateConnection(const Live& l, const Settings& s, bool ok) {
     else if (victron::connected()) connRow(C_ROW_DATA, -1, "%s", l.portal[0] ? "waiting for data..." : "no portal ID yet");
     else connRow(C_ROW_DATA, 0, "%s", DASH);
   }
-  // what's wrong, in the GX connection's own words
+  // what's wrong, in the GX connection's own words; else why the last update didn't work
+  const std::string otaProblem = ota::status().problem;
   if (!ok && online && !s.demo && gxSetUp(s)) {
     const std::string st = victron::status();
     lv_label_set_text(cProblem, l.error[0] ? l.error : st.c_str());
   } else {
-    lv_label_set_text(cProblem, "");
+    lv_label_set_text(cProblem, otaProblem.c_str());
   }
 }
 
@@ -1241,17 +1242,25 @@ void showPage(int p) {
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_OFF);
 }
 
+// One page per turn of the knob, at most one every KNOB_GAP_MS: a quick spin used to fly past
+// several pages at once. Clicks that come in while a page is still sliding in are dropped.
+static constexpr uint32_t KNOB_GAP_MS = 350;
+static uint32_t lastKnobMs = 0;
+
 void knob(int clicks) {
-  if (wifiView == WV_LIST) {  // the knob scrolls the list of networks
-    lv_obj_scroll_by_bounded(pickList, 0, -clicks * 60, LV_ANIM_ON);
+  if (wifiView == WV_LIST) {  // the knob scrolls the list of networks, one row a click
+    if (clicks) lv_obj_scroll_by_bounded(pickList, 0, clicks > 0 ? -60 : 60, LV_ANIM_ON);
     return;
   }
+  if (clicks == 0 || wifiView == WV_JOIN) return;
+  if (lv_tick_elaps(lastKnobMs) < KNOB_GAP_MS) return;
+  lastKnobMs = lv_tick_get();
+  const int step = clicks > 0 ? 1 : -1;
   if (wifiView == WV_PASS || wifiView == WV_NAME) {  // ...or flips the keyboard page
-    setKeyPage(((keyPage + clicks) % 4 + 4) % 4);
+    setKeyPage(((keyPage + step) % 4 + 4) % 4);
     return;
   }
-  if (wifiView == WV_JOIN) return;
-  page = ((page + clicks) % PAGES + PAGES) % PAGES;  // round and round
+  page = ((page + step) % PAGES + PAGES) % PAGES;  // round and round
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
 }
 
@@ -1495,6 +1504,7 @@ static void updateSettingsPage(const Live& l, const Settings& s) {
     lv_label_set_text(xFw, "Update installed - restarting");
   } else if (ota::updateAvailable()) {
     if (installAskedAt && millis() - installAskedAt < 8000) lv_label_set_text_fmt(xFw, "#%s Tap again to install %s#", hx(C_GOOD), os.latest.c_str());
+    else if (!os.problem.empty()) lv_label_set_text_fmt(xFw, "#%s Didn't work - tap to retry#", hx(C_WARN));  // why: Connection page
     else lv_label_set_text_fmt(xFw, "#%s %s available - tap#", hx(C_GOOD), os.latest.c_str());
   } else if (os.state == ota::State::Checking) {
     lv_label_set_text(xFw, "Checking for updates...");

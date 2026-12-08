@@ -327,7 +327,7 @@ catch(e){m.textContent='The screen did not answer.';}};})();
 (()=>{const $=i=>document.getElementById(i),pin=()=>($('pin')||{}).value||'';let timer,latest='';
 const busy=s=>s=='downloading'||s=='writing';
 function show(j){latest=j.latest||'';$('olatest').textContent=j.latest||(j.state=='checking'?'checking...':'not checked yet');
-$('omsg').textContent=j.state=='checking'?'Checking...':(j.message||'');$('oprog').hidden=!busy(j.state);$('oprog').value=j.percent||0;
+$('omsg').textContent=j.state=='checking'?'Checking...':(j.problem&&!busy(j.state)?j.problem:(j.message||''));$('oprog').hidden=!busy(j.state);$('oprog').value=j.percent||0;
 $('oinstall').hidden=!j.available||busy(j.state)||j.state=='done';if(j.available)$('oinstall').textContent='Install version '+j.latest;}
 function restarting(){clearInterval(timer);$('omsg').textContent='Update installed. The screen is restarting - this page reloads in 30 seconds.';$('oprog').hidden=true;setTimeout(()=>location.reload(),30000);}
 async function status(){const r=await fetch('/ota/status');const j=await r.json();show(j);return j;}
@@ -723,7 +723,7 @@ static esp_err_t sendOtaStatus(httpd_req_t* req) {
   const ota::Status o = ota::status();
   const std::string body = std::string("{\"version\":\"" EH_VERSION "\",\"latest\":\"") + jsonEsc(o.latest) + "\",\"available\":" +
                            (ota::updateAvailable() ? "true" : "false") + ",\"state\":\"" + NAMES[(int)o.state] + "\",\"percent\":" +
-                           std::to_string(o.percent) + ",\"message\":\"" + jsonEsc(o.message) + "\"}";
+                           std::to_string(o.percent) + ",\"message\":\"" + jsonEsc(o.message) + "\",\"problem\":\"" + jsonEsc(o.problem) + "\"}";
   return sendJson(req, "200 OK", body);
 }
 

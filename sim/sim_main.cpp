@@ -137,6 +137,7 @@ Status status() {
   Status s;
   if (const char* v = std::getenv("SIM_OTA")) s.latest = v;
   if (std::getenv("SIM_OTA_PCT")) s.state = State::Downloading, s.percent = atoi(std::getenv("SIM_OTA_PCT"));
+  if (const char* p = std::getenv("SIM_OTA_PROBLEM")) s.problem = p;
   return s;
 }
 bool updateAvailable() { return std::getenv("SIM_OTA") != nullptr; }

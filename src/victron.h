@@ -29,6 +29,9 @@ int messagesPerMinute();
  *  "<service>/<instance>/<D-Bus path>" (e.g. a Switch::path). Through VRM the access token
  *  needs "Full Control". False when not connected. */
 bool write(const char* path, float value);
+/** Disconnect from the GX device while a firmware update downloads (frees memory and the
+ *  network for it); false connects again. */
+void pause(bool on);
 
 // ---- the parts below are plain C++ so the PC test (sim/) can use them --------------
 

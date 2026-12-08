@@ -3,6 +3,7 @@
 #include <mutex>
 
 #include "compat.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -14,6 +15,7 @@
 #include "freertos/task.h"
 #include "net.h"
 #include "ota_verify.h"
+#include "victron.h"
 
 #ifndef EH_VERSION
 #define EH_VERSION "0.0.0"
@@ -45,11 +47,35 @@ static esp_ota_handle_t wHandle = 0;
 static const esp_partition_t* wPart = nullptr;
 static size_t wSize = 0, wDone = 0;
 
+// What an online update was doing, kept through a crash or watchdog restart (RTC memory
+// survives those, not a power cut), so after the restart the screen can say what went wrong.
+static constexpr uint32_t CRUMB_MAGIC = 0x56540000u;
+enum Step { STEP_NONE, STEP_CONNECT, STEP_DOWNLOAD, STEP_CHECK, STEP_RESTART };
+RTC_NOINIT_ATTR static uint32_t crumb;  // CRUMB_MAGIC | step << 8 | percent
+static void crumbSet(int step, int pct) { crumb = CRUMB_MAGIC | (uint32_t)step << 8 | (uint32_t)(pct & 0xFF); }
+
+/** Why the screen last restarted, when it wasn't asked to: "" for a normal start. */
+static const char* restartWhy(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_PANIC: return "it crashed";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "it froze (watchdog)";
+    case ESP_RST_BROWNOUT: return "the power dipped (brownout) - try a better USB power supply or cable";
+    default: return "";
+  }
+}
+
 static void set(State s, int pct, const std::string& msg) {
   std::lock_guard<std::mutex> g(lock);
   st.state = s;
   st.percent = pct;
   if (!msg.empty()) st.message = msg;
+}
+
+static void setProblem(const std::string& p) {
+  std::lock_guard<std::mutex> g(lock);
+  st.problem = p;
 }
 
 Status status() {
@@ -319,18 +345,41 @@ static void checkerTask(void*) {
 }
 
 void begin() {
+  const esp_reset_reason_t reason = esp_reset_reason();
+  const char* why = restartWhy(reason);
+  const uint32_t c = crumb;
+  crumb = 0;
+  const int step = (c & 0xFFFF0000u) == CRUMB_MAGIC ? (int)((c >> 8) & 0xFF) : STEP_NONE, pct = (int)(c & 0xFF);
+  char b[240];
   // Did a newer version fail to start, so the bootloader went back to this one?
   const esp_partition_t* bad = esp_ota_get_last_invalid_partition();
   esp_app_desc_t d;
   // (only versions stamped by 0.6.7 and later look like "1.2.3")
   if (bad && esp_ota_get_partition_description(bad, &d) == ESP_OK && strchr(d.version, '.') && d.version[0] >= '0' &&
       d.version[0] <= '9' && cmpVersion(d.version, EH_VERSION) > 0) {
-    char b[160];
-    snprintf(b, sizeof b, "Version %s was installed but didn't start properly, so the screen went back to %s.", d.version, EH_VERSION);
+    snprintf(b, sizeof b, "Version %s was installed but didn't start properly%s%s, so the screen went back to %s.", d.version,
+             *why ? ": " : "", why, EH_VERSION);
     set(State::Failed, 0, b);
+    setProblem(b);
+    ESP_LOGW(TAG, "%s", b);
+  } else if (step >= STEP_CONNECT && step <= STEP_CHECK) {
+    // it restarted in the middle of an online update
+    static const char* const WHAT[] = {"", "connecting", "downloading", "checking the file"};
+    char at[16] = "";
+    if (step == STEP_DOWNLOAD) snprintf(at, sizeof at, " at %d%%", pct);
+    snprintf(b, sizeof b, "The screen restarted while installing the update (%s%s)%s%s. This version keeps running.", WHAT[step], at,
+             *why ? ": " : "", *why ? why : "");
+    set(State::Failed, 0, b);
+    setProblem(b);
+    ESP_LOGW(TAG, "%s", b);
+  } else if (*why) {
+    snprintf(b, sizeof b, "The screen restarted by itself last time: %s.", why);
+    set(State::Idle, 0, b);
+    setProblem(b);
     ESP_LOGW(TAG, "%s", b);
   }
-  if (xTaskCreate(checkerTask, "ota", 8192, nullptr, 1, nullptr) != pdPASS) ESP_LOGE(TAG, "no memory for the update checker");
+  // a big stack: the update download runs here too (TLS, flash writes)
+  if (xTaskCreate(checkerTask, "ota", 12288, nullptr, 1, nullptr) != pdPASS) ESP_LOGE(TAG, "no memory for the update checker");
 }
 
 // ---- online install -----------------------------------------------------------------
@@ -361,9 +410,12 @@ static bool download(const std::string& url, std::string& err) {
         break;
       }
       ok = writeChunk(buf, n, err);
-      set(State::Downloading, (int)(wDone * 100 / wSize), "");
+      const int pct = (int)(wDone * 100 / wSize);
+      crumbSet(STEP_DOWNLOAD, pct);
+      set(State::Downloading, pct, "");
     }
     free(buf);
+    crumbSet(STEP_CHECK, 100);
     if (ok) ok = writeEnd(err);
     else writeAbort();
   }
@@ -373,15 +425,27 @@ static bool download(const std::string& url, std::string& err) {
 }
 
 static void runInstall(const std::string& url) {
+  // Let the download have the memory and the network: the GX connection (a second TLS
+  // connection when it goes through VRM) waits until the update is done.
+  victron::pause(true);
+  crumbSet(STEP_CONNECT, 0);
+  vTaskDelay(pdMS_TO_TICKS(1500));
+  ESP_LOGI(TAG, "installing %s: %u KB internal free (largest %u KB), stack left %u", url.c_str(),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
   std::string err;
   const bool ok = download(url, err);
   if (ok) {
+    crumbSet(STEP_RESTART, 100);
     set(State::Done, 100, "Update installed. Restarting...");
     ESP_LOGI(TAG, "online update installed, restarting");
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();
   }
+  crumb = 0;
+  victron::pause(false);
   set(State::Failed, 0, "Update failed: " + err + ". The current version keeps running.");
+  setProblem("Update failed: " + err);
   ESP_LOGE(TAG, "online update failed: %s", err.c_str());
   busy = false;
 }
@@ -401,6 +465,7 @@ bool installOnline(std::string& err) {
     url = latestUrl;
   }
   busy = true;
+  setProblem("");
   set(State::Downloading, 0, "Starting update...");
   {
     std::lock_guard<std::mutex> g(lock);
@@ -418,6 +483,8 @@ bool uploadBegin(size_t size, std::string& err) {
   }
   if (!writeBegin(size, err)) return false;
   busy = true;
+  setProblem("");
+  victron::pause(true);  // more memory for the web server while the file comes in
   set(State::Writing, 0, "Writing update...");
   return true;
 }
@@ -432,6 +499,7 @@ bool uploadEnd(std::string& err) {
   const bool ok = writeEnd(err);
   busy = false;
   if (!ok) {
+    victron::pause(false);
     set(State::Failed, 0, "Update failed: " + err + ". The current version keeps running.");
     return false;
   }
@@ -442,6 +510,7 @@ bool uploadEnd(std::string& err) {
 void uploadAbort() {
   writeAbort();
   busy = false;
+  victron::pause(false);
   set(State::Failed, 0, "Update cancelled. The current version keeps running.");
 }
 
