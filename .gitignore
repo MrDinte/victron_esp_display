@@ -8,3 +8,4 @@ sdkconfig.old
 # the private signing key must never go into a public repo
 keys/*key.pem
 dependencies.lock
+sim/*.raw
