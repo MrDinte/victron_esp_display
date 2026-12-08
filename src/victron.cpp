@@ -1,6 +1,7 @@
 // MQTT link to the GX device (see victron.h). Uses ESP-IDF's own MQTT client.
 #include "victron.h"
 
+#include <atomic>
 #include <mutex>
 
 #include "data.h"
@@ -18,12 +19,12 @@ namespace victron {
 static std::mutex lock;
 static Store* store = nullptr;
 static esp_mqtt_client_handle_t client = nullptr;
-static volatile bool up = false;         // connected to the broker
+static std::atomic<bool> up{false};      // connected to the broker
 static std::string portal;               // in use (from settings, or found)
 static std::string statusText = "not set up";
 static char lastError[120] = "";
 static uint32_t lastMsgMs = 0, lastDataMs = 0;
-static bool subscribed = false;
+static std::atomic<bool> subscribed{false};
 static uint32_t lastKeepaliveMs = 0, lastFullMs = 0;
 static int perSecond[60];                // messages in each of the last 60 seconds
 static uint32_t secStamp[60];
@@ -54,9 +55,15 @@ static void setError(const char* e) {
 }
 
 /** Ask the GX to keep publishing; `full` = send everything again (also refreshes values that don't change). */
+static std::string portalNow() {
+  std::lock_guard<std::mutex> g(lock);
+  return portal;
+}
+
 static void keepalive(bool full) {
-  if (!client || portal.empty()) return;
-  const std::string t = "R/" + portal + "/keepalive";
+  const std::string p = portalNow();
+  if (!client || p.empty()) return;
+  const std::string t = "R/" + p + "/keepalive";
   const char* body = full ? "" : "{ \"keepalive-options\" : [\"suppress-republish\"] }";
   esp_mqtt_client_publish(client, t.c_str(), body, 0, 0, 0);
   lastKeepaliveMs = millis();
@@ -64,13 +71,14 @@ static void keepalive(bool full) {
 }
 
 static void subscribeAll() {
-  if (!client || portal.empty() || subscribed) return;
+  const std::string p = portalNow();
+  if (!client || p.empty() || subscribed) return;
   for (int i = 0; TOPICS[i]; i++) {
-    const std::string t = "N/" + portal + "/" + TOPICS[i];
+    const std::string t = "N/" + p + "/" + TOPICS[i];
     esp_mqtt_client_subscribe(client, t.c_str(), 0);
   }
   subscribed = true;
-  ESP_LOGI(TAG, "following GX device %s", portal.c_str());
+  ESP_LOGI(TAG, "following GX device %s", p.c_str());
   keepalive(true);
 }
 
@@ -84,11 +92,7 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
       ESP_LOGI(TAG, "connected to the GX device");
       // the GX always announces its portal id here, even before a keepalive
       esp_mqtt_client_subscribe(client, "N/+/system/0/Serial", 0);
-      std::string p;
-      {
-        std::lock_guard<std::mutex> g(lock);
-        p = portal;
-      }
+      const std::string p = portalNow();
       setStatus(p.empty() ? "connected, looking for the system..." : "connected");
       subscribeAll();
       break;
@@ -262,6 +266,7 @@ static void task(void*) {
       std::lock_guard<std::mutex> g(lock);
       if (store) {
         store->expire(now, 25 * 60 * 1000);
+        l = Live();  // everything comes from the store, so a device that went away leaves nothing behind
         store->compose(l);
       }
       p = portal;
