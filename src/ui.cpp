@@ -698,12 +698,8 @@ void update() {
   }
   lv_obj_set_style_text_color(homeIcon, page == P_NOW ? C_INK : C_MUTED, 0);
   lv_obj_set_style_text_color(setIcon, page == P_INFO ? C_INK : C_MUTED, 0);
-  {
-    const ota::State st = ota::status().state;
-    const bool show = ota::updateAvailable() && st != ota::State::Downloading && st != ota::State::Writing && st != ota::State::Done;
-    if (show) lv_obj_clear_flag(updDot, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(updDot, LV_OBJ_FLAG_HIDDEN);
-  }
+  if (ota::showDot()) lv_obj_clear_flag(updDot, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(updDot, LV_OBJ_FLAG_HIDDEN);
 
   // status line
   {

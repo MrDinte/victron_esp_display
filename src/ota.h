@@ -30,6 +30,8 @@ void begin();
 Status status();
 /** Is `latest` newer than this firmware? */
 bool updateAvailable();
+/** Show the red update dot: a newer version is available and isn't being installed. */
+bool showDot();
 /** Check the update address now (non-blocking). */
 void checkNow();
 /** Download and install the latest online version (non-blocking). */

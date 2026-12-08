@@ -65,6 +65,11 @@ static int cmpVersion(const std::string& a, const std::string& b) {
   return 0;
 }
 
+bool showDot() {
+  const State s = status().state;
+  return updateAvailable() && s != State::Downloading && s != State::Writing && s != State::Done;
+}
+
 bool updateAvailable() {
   std::lock_guard<std::mutex> g(lock);
   return !st.latest.empty() && cmpVersion(st.latest, EH_VERSION) > 0;
@@ -253,10 +258,19 @@ static bool fetchManifest(std::string& version, std::string& url, std::string& e
 
 static void runInstall(const std::string& url);
 
+// How often to look for a newer version: every hour, and 5 minutes after a failed look.
+static constexpr uint32_t CHECK_EVERY_MS = 3600UL * 1000;
+static constexpr uint32_t RETRY_MS = 5UL * 60 * 1000;
+
 static void checkerTask(void*) {
   bool confirmed = false;
-  uint32_t lastCheck = 0;
+  bool wasOnline = false;
+  uint32_t lastCheck = 0, nextWait = CHECK_EVERY_MS;
   for (;;) {
+    // Look again whenever Wi-Fi comes back.
+    const bool online = net::connected();
+    if (online && !wasOnline) checkRequested = true;
+    wasOnline = online;
     // Confirm this firmware once it has been running fine for 20 s (screen up,
     // tasks running), so the bootloader won't go back to the previous version.
     if (!confirmed && millis() > 20000) {
@@ -276,7 +290,7 @@ static void checkerTask(void*) {
       }
       runInstall(url);
     }
-    const bool due = checkRequested || (lastCheck && millis() - lastCheck > 12UL * 3600 * 1000);
+    const bool due = checkRequested || (lastCheck && millis() - lastCheck > nextWait);
     if (due && !busy && net::connected()) {
       checkRequested = false;
       lastCheck = millis() | 1;
@@ -288,10 +302,12 @@ static void checkerTask(void*) {
           st.latest = v;
           latestUrl = u;
         }
+        nextWait = CHECK_EVERY_MS;
         const bool newer = cmpVersion(v, EH_VERSION) > 0;
         set(State::Idle, 0, newer ? "Version " + v + " is available" : "Up to date");
         ESP_LOGI(TAG, "online: %s (%s)", v.c_str(), newer ? "newer" : "not newer");
       } else {
+        nextWait = RETRY_MS;
         set(State::Idle, 0, "Couldn't check for updates: " + err);
         ESP_LOGW(TAG, "check failed: %s", err.c_str());
       }

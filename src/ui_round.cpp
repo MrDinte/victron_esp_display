@@ -30,6 +30,7 @@ static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* 
 static lv_obj_t *tiles, *ring, *statusDot, *statusLbl, *dots[PAGES];
 static int page = 0;
 // Now
+static lv_obj_t* nUpdDot;  // red dot on the Settings shortcut while an update is available
 static lv_obj_t *nBody, *nSetup, *nSoc, *nBattLine, *nSolar, *nAcLbl, *nAc, *nLoad, *nTanksLbl;
 // Now: gauges round the edge, filling from the bottom up. Left: battery, then up to 2 tanks.
 // Right: solar, AC input, loads, each against the most it has shown since the screen started.
@@ -194,7 +195,7 @@ static void roundNow(lv_obj_t* t) {
     gRight[i] = gauge(nBody, i, true);
   }
   // shortcuts at the top: Controls and Settings
-  auto shortcut = [](int dx, const char* sym, lv_event_cb_t cb) {
+  auto shortcut = [](int dx, const char* sym, lv_event_cb_t cb) -> lv_obj_t* {
     lv_obj_t* b = lv_btn_create(nBody);
     lv_obj_set_size(b, 46, 46);
     lv_obj_align(b, LV_ALIGN_TOP_MID, dx, 12);
@@ -205,9 +206,23 @@ static void roundNow(lv_obj_t* t) {
     lv_obj_t* l = label(b, &lv_font_montserrat_20, C_MUTED, sym);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+    return b;
   };
   shortcut(-29, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
-  shortcut(29, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  lv_obj_t* setBtn = shortcut(29, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  // red dot on the Settings shortcut while a newer firmware version is available
+  lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  lv_obj_set_style_pad_all(setBtn, 0, 0);
+  nUpdDot = plain(setBtn);
+  lv_obj_set_size(nUpdDot, 14, 14);
+  lv_obj_set_style_radius(nUpdDot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(nUpdDot, lv_color_hex(0xff3b30), 0);
+  lv_obj_set_style_bg_opa(nUpdDot, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(nUpdDot, C_BG, 0);
+  lv_obj_set_style_border_width(nUpdDot, 2, 0);
+  lv_obj_align(nUpdDot, LV_ALIGN_TOP_RIGHT, 2, -2);
+  lv_obj_clear_flag(nUpdDot, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(nUpdDot, LV_OBJ_FLAG_HIDDEN);
   nSoc = bigValue(nBody, &eh_num_76, C_BATT, "%", 66);
   nBattLine = centred(nBody, &lv_font_montserrat_18, C_BATT, 148);
   lv_obj_set_size(nBattLine, 250, 22);  // one line
@@ -1510,13 +1525,15 @@ void update() {
     lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
   }
 
-  // page dots: the current one wider
+  // page dots: the current one wider; the Settings one red while an update is available
+  const bool updDot = ota::showDot();
+  show(nUpdDot, updDot);
   int x = C - (PAGES * 6 + (PAGES - 1) * 6 + 10) / 2;
   for (int i = 0; i < PAGES; i++) {
     const int w = i == page ? 16 : 6;
     lv_obj_set_size(dots[i], w, 6);
     lv_obj_set_pos(dots[i], x, 314);
-    lv_obj_set_style_bg_color(dots[i], i == page ? C_INK : C_FAINT, 0);
+    lv_obj_set_style_bg_color(dots[i], i == P_SET && updDot ? lv_color_hex(0xff3b30) : i == page ? C_INK : C_FAINT, 0);
     x += w + 6;
   }
 

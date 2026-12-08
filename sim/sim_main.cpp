@@ -140,6 +140,7 @@ Status status() {
   return s;
 }
 bool updateAvailable() { return std::getenv("SIM_OTA") != nullptr; }
+bool showDot() { return updateAvailable(); }
 void checkNow() {}
 bool installOnline(std::string&) { return true; }
 }  // namespace ota
