@@ -123,7 +123,7 @@ Done (all on branch `claude/keen-mayer-pk0hy0`):
    - `sdkconfig.defaults.knob18`: remove the MicroLink/Tailscale section.
    - `platformio.ini`: `EH_VERSION "0.1.0"`, comments.
    - `src/ota.h` line ~44 still says GridCheck. The `fmtTemp` comment in `ui_common.h` is out of date (the degree sign is used).
-2. **Build both envs** (`pio run -e waveshare_7b`, `pio run -e knob18`) and fix errors. Things to check: `constrain()` exists in `compat.h`; `<string>`/`<algorithm>`/`<cmath>` includes in `ui_pages.cpp`/`ui_round.cpp`; `AP_NAME_STR` is defined in `net.h`; the `Live` field names match `model.h`.
+2. **Build both envs** (`pio run -e waveshare_7b`, `pio run -e knob18`) and fix errors. Already checked: `constrain()` is in `compat.h`; every Montserrat size used (14-40) is on in `include/lv_conf.h`. Still to check: `<string>`/`<algorithm>`/`<cmath>` includes in `ui_pages.cpp`/`ui_round.cpp`; `AP_NAME_STR` is defined in `net.h`; the `Live` field names match `model.h`.
 3. **Sim:** `sim/build.sh` should compile `victron_store.cpp` + `ui_common.cpp` (not `tariff`/`modbus`). `sim/sim_main.cpp` needs stubs for `victron::status/connected/messagesPerMinute`, `net::*`, `data::*`, `ota::*` and `board::*`, and should use `demoFill()` for data. Render every page on both screens, look at the PNGs and fix the layout.
 4. **Release tooling:**
    - `tools/package.sh`: names `victouch-7b` / `victouch-knob18`, manifest name "VicTouch".
@@ -153,3 +153,118 @@ Done (all on branch `claude/keen-mayer-pk0hy0`):
 - Fonts: `npm i lv_font_conv` somewhere, then `LVGL_DIR=<.pio/libdeps/<env>/lvgl> tools/make_fonts.sh` (needs the LVGL `scripts/built_in_font` folder, i.e. after one `pio run`).
 - The PlatformIO/ESP-IDF toolchain works in the cloud container (the GridCheck knob build took about 200 s from cold).
 - Commit messages end with the Co-Authored-By / Claude-Session lines. No model names in repo files.
+
+## Session 1 context dump (design details and decisions)
+
+Everything known at the end of session 1 that the code alone doesn't make obvious.
+
+### How the owner asked for it
+- The first message asked for a Victron dashboard like their GridCheck screen, reading their
+  data by turning on MQTT on the GX. It should have the same kind of OTA updates as GridCheck
+  and several colour options, dark and light. Examples given: the PowerDot (energynexus.at),
+  the caravan repo (4" screen) and GridCheck_Screen.
+- Later: "store everything on github no local storage and keep all notes in the claude.md file for memory".
+- Later: stop for now and put everything in CLAUDE.md (done), then dump the context (this section).
+
+### Victron MQTT client (`src/victron.cpp`)
+- esp-mqtt with client id `victouch-<last 3 MAC bytes>`, keepalive 30 s, buffer 2048,
+  task stack 6144. Its own FreeRTOS task "victron", core 0, priority 2. The UI task runs on core 1, priority 3.
+- If a password is set with no user name, the user name `victouch` is sent (the GX ignores the user name).
+- On connect: subscribe `N/+/system/0/Serial`. Once the portal ID is known (from settings or
+  the first Serial seen), subscribe every topic in `TOPICS` with that portal ID and send a full keepalive.
+- Keepalive: light (`suppress-republish`) every 25 s, full (empty payload) every 10 min.
+- Loop every 1 s: values not refreshed for 25 min are dropped (`expire`), then `compose()` → `Live`.
+  `l.ok` = broker up and data received in the last 60 s. A minute sample (`data::addReading`)
+  is taken every 2 s.
+- The client is restarted when the GX settings change (host, port, user, password, portal, demo) or Wi-Fi comes back.
+- Error texts for the user: password needed (Weak security), refused, MQTT off on the GX,
+  no answer (wrong IP). If no Serial arrives within 15 s: "enter its Portal ID".
+- Demo mode: `demoFill()` makes up a camper: 2 MPPTs, shore power part of the time, 3 tanks, 3 temperatures.
+
+### Store and compose (`src/victron_store.cpp`, portable, used by the sim too)
+- `Store(320)`: a flat array (in PSRAM on the ESP) of {key[72], str[30], num, ms}, linear search,
+  swap-remove. The key is `<service>/<instance>/<path>`.
+- `parseValue` handles strings, null, true/false and numbers in `{"value": ...}`.
+- `compose()`:
+  - Battery from `system/0/Dc/Battery/*` (Soc, Voltage, Current, Power, Temperature, TimeToGo).
+    Consumed Ah and capacity come from the `battery/<n>` service.
+  - Solar = `system/0/Dc/Pv/Power`, or the sum of the MPPTs, plus AC-coupled PV (`Ac/PvOn*`).
+  - AC in = Grid + Genset phases. AC loads = Consumption phases. DC loads = `Dc/System/Power`.
+  - The inverter/charger is the first `vebus`, `multi` or `inverter` service found.
+  - Tanks and temperatures are listed by instance. Alarms take the worst level.
+  - Units: `Live` holds power in kW and NAN = unknown.
+
+### Settings (`src/net.h`, NVS namespace `vt`)
+- Fields: ssid, pass, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
+  Sydney), brightness 80, PIN salt/hash, acName (0 as the GX says / 1 Shore / 2 Grid / 3 Generator),
+  lowSoc 20, celsius, palette, theme (0 dark, 1 light, 2 auto by night hours), dimAfterMin 5,
+  dimLevel 10, nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
+- NVS keys: ssid pass host port muser mpass portal demo tz bright acname lowsoc celsius palette
+  theme dimafter dimlevel nightdim nstart nend psalt phash updurl.
+- On the phone page, typing `-` as the MQTT password clears it; leaving it blank keeps the old one.
+  The portal ID must be hex. The setup hotspot is `VicTouch-Setup` (192.168.4.1) and the hostname is `victouch`.
+- Web routes: `/` page, save, `/api/live` (JSON of `Live`, for scripts or Home Assistant),
+  OTA status/check/install, firmware upload, restart. Unknown paths redirect home (captive portal).
+- Page cards: Status, Wi-Fi, Victron GX device (IP, GX password, port, portal ID, user, demo, help), System
+  (AC name, low SOC, C/F), Screen, Firmware, PIN.
+
+### Look (`src/ui_common.cpp`)
+- 4 palettes × dark/light: Victron (navy and Victron blue), Sunset (pink and amber), Forest (green
+  and gold), Mono (black/white and cyan, best in sunlight). Each palette has colours for bg,
+  tile, ink, muted, faint, accent, solar, AC in, battery, AC loads, DC loads, good, warn and bad.
+- The status line has priorities: OTA → not set up → Wi-Fi → can't reach GX → GX alarm → battery
+  low → on shore charging / on shore → solar charging → on battery with time left → running on solar → all quiet.
+- `fmtPower`: W below 1 kW, kW above. `fmtTemp` uses the degree sign (it is in Montserrat).
+
+### 7" UI (1024×600; `ui.cpp` + `ui_pages.cpp`)
+- Top bar 72 px: clock/date, plus chips for solar today and the first temperature (or battery V).
+  Bottom bar 64 px: status pill, page dots, Home and Settings buttons, a red dot when an update is available.
+- Pages: Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info.
+- Now: the battery hub sits in the centre (radius 84, SOC ring 196 px, % in eh_num_56). Four nodes
+  with radius 50 sit at x = 262 / 762, y = centre ± 135:
+  - Solar (top left) → Solar page
+  - AC input, e.g. "Shore" (bottom left) → AC page
+  - AC loads (top right) → AC page
+  - DC loads (bottom right) → Today page
+
+  Animated dots run along the links. The inverter name and state show above the ring and the battery state below it.
+- Battery: an upright battery fills with the charge (amber at or below lowSoc). Fact rows: V, A,
+  W, time to go, Ah used of capacity, temperature, today in/out, today's lowest/highest SOC.
+- Solar: tiles for now, today and yesterday, then a row per MPPT (name, state, PV V, W, today), up to 4.
+- AC: three cards. AC input: power, connected, V, A, Hz, input limit. Inverter/charger: state, switch mode, out V/Hz. Loads: AC and DC.
+- Tanks: up to 6 vertical bars. Waste tanks warn at ≥80 %, the others at ≤15 %; fresh water uses the accent colour. Up to 4 temperature tiles.
+- Today: kWh tiles for solar, from shore, AC loads and DC loads, into and out of the battery, a
+  "where today's energy came from" split bar, and a note line.
+- History: 1 day (lines every 10 min for solar, loads, AC in, plus SOC on the right axis), or 7/30 days of bars.
+  Chart values are scaled to fit LVGL's 16-bit range.
+- Settings & info: phone address, Wi-Fi, GX, System, last problem, last reading, firmware (tap to check, again to install).
+  Pills: Colours (cycles), Theme, Dim, Restart. Reset all: hold for 5 s.
+
+### Knob UI (360×360 round; `ui_round.cpp`)
+- 9 pages: Now, Battery, Solar, AC input, Tanks & temps, Today, Settings, This screen, Connection.
+  The knob turns round and round through them; swiping works too.
+- The edge ring shows SOC on Now and Battery, and solar today against yesterday on Solar.
+- The status line is at y = 282 (hidden on the Tanks, Settings, This screen and Connection pages). Page dots are at y = 314.
+- Now: SOC big, a battery line (charging, or using with time left), then columns for Solar | AC input | Loads.
+- Connection rows: Wi-Fi, Address, Internet, GX device (IP:port), MQTT (msgs/min), Data (portal, age),
+  plus the last problem text.
+- "Change Wi-Fi" opens the hotspot and shows a QR code for `WIFI:T:nopass;S:VicTouch-Setup;;`.
+
+### Fonts
+- `eh_num_76/56`: digits . - % : en dash and a few letters. `eh_icons_44/28`: Font Awesome 5 Free solid icons:
+  sun f185, home f015, bolt f0e7, battery f240, solar panel f5ba, plug f1e6, cog f013, tower f519,
+  bulb f0eb, water f043, thermometer f2c9, car battery f5df, gas pump f52f, snowflake f2dc,
+  fire f06d, charging station f5e7, ship f21a, car f1b9.
+
+### Signing / OTA
+- `tools/sign.py` appends an ECDSA P-256 signature with the trailer `GCSIG001`. `ota_verify.cpp` checks it
+  against `src/signing_pub.h` (the GridCheck key). The error text says "isn't signed with the VicTouch key".
+- The OTA JSON lives at `docs/firmware/ota.json` (7") and `docs/firmware/knob18/ota.json`. It is checked at boot and
+  every 12 h; the red dot shows when an update is available. It only installs when the user taps (twice on the knob).
+
+### Known loose ends noticed while writing
+- `ui_pages.cpp` `updateToday` builds a std::string inline for the SOC range: fine, but
+  `<string>` comes in only through `net.h`.
+- `ui_common.h` declares `fmtTemp` with an old comment saying there's no degree sign; the code uses °.
+- `sim/` and `tools/package.sh` still have GridCheck names and stubs.
+- `TECH_NOTES.md` and `THIRD_PARTY.md` are still GridCheck's text.
