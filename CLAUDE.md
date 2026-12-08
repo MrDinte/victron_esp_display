@@ -85,9 +85,12 @@ sim/render_round.sh                     # knob
 
 ## OTA signing
 
-- The firmware has the **same public key as GridCheck** (`src/signing_pub.h`,
-  `keys/signing_pub.pem`), so the owner's existing GridCheck private key signs VicTouch
-  releases. The private key `keys/signing_key.pem` is gitignored and must never be committed.
+- VicTouch has **its own key pair** (made 2026-12-08, session 2; it no longer shares GridCheck's,
+  because the owner had no copy of the GridCheck private key). The public half is in
+  `src/signing_pub.h` and `keys/signing_pub.pem`. The private key `keys/signing_key.pem` is
+  gitignored and must never be committed: it lives only in the repo secret `SIGNING_KEY` and
+  the owner's own backup. If it is lost, make a new pair (`tools/sign.py newkey`, see
+  `tools/package.sh`) and every screen needs one USB install of a build with the new public key.
 - CI signs with the repo secret `SIGNING_KEY` (the PEM text).
 - The app's project name must match (`victouch` / `victouch-knob18`) and the
   version must be newer, or the update is refused. Rollback is enabled.
@@ -135,7 +138,8 @@ Done:
 
 ## What the owner has to do (tell them when the build works)
 
-- Add repo secret `SIGNING_KEY` = the contents of the GridCheck `keys/signing_key.pem` (same key pair).
+- Add repo secret `SIGNING_KEY` = the whole text of the VicTouch `keys/signing_key.pem` (made in
+  session 2 and shown to the owner once; it is not in the repo). Keep a backup copy (password manager).
 - Settings → Pages → Source: GitHub Actions. Merge to main to publish.
 - On the GX: turn on MQTT. Set Local network security to Unsecured, or Weak and enter the GX password on the VicTouch phone page.
 - First install over USB from the web installer page; updates then come over the air.
@@ -259,7 +263,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 
 ### Signing / OTA
 - `tools/sign.py` appends an ECDSA P-256 signature with the trailer `GCSIG001`. `ota_verify.cpp` checks it
-  against `src/signing_pub.h` (the GridCheck key). The error text says "isn't signed with the VicTouch key".
+  against `src/signing_pub.h` (VicTouch's own key since session 2; it was GridCheck's before). The error text says "isn't signed with the VicTouch key".
 - The OTA JSON lives at `docs/firmware/ota.json` (7") and `docs/firmware/knob18/ota.json`. It is checked at boot and
   every 12 h; the red dot shows when an update is available. It only installs when the user taps (twice on the knob).
 

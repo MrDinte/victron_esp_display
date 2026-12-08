@@ -4,7 +4,7 @@
 #
 # One-time setup in the repo settings:
 #   - Secrets and variables > Actions > New repository secret: SIGNING_KEY = the whole
-#     text of keys/signing_key.pem (the same key as GridCheck_Screen).
+#     text of keys/signing_key.pem (VicTouch's own key; its public half is src/signing_pub.h).
 #   - Pages > Build and deployment > Source: GitHub Actions.
 # Screens only offer an update when the version in platformio.ini (EH_VERSION) goes up.
 name: Build

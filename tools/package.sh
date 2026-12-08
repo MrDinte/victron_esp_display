@@ -14,10 +14,11 @@
 #
 # The app is signed with the private key in keys/signing_key.pem (or $SIGNING_KEY).
 # Screens only accept updates signed with the key matching src/signing_pub.h
-# (the same key pair as GridCheck_Screen, so its private key signs these too).
+# (VicTouch's own key pair, made on 2026-12-08; GitHub Actions has it as the SIGNING_KEY secret).
 # Building your own? Make your own key first:
 #   python3 tools/sign.py newkey keys/signing_key.pem
-#   python3 tools/sign.py header keys/signing_key_pub.pem src/signing_pub.h
+#   mv keys/signing_key_pub.pem keys/signing_pub.pem
+#   python3 tools/sign.py header keys/signing_pub.pem src/signing_pub.h
 set -e
 cd "$(dirname "$0")/.."
 OUT=${1:-docs/firmware}

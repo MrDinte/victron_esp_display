@@ -5,9 +5,8 @@ be sure every update really came from the project. This page explains how it doe
 protects against, and what it can't.
 
 **The short version:** the screen only installs firmware that carries the project's digital
-signature. Only the holder of the private signing key can make that signature (it is the same
-key pair as GridCheck_Screen's), and that
-key is not on GitHub, on the website or on the screen. Anyone else, whether they are on the
+signature. Only the holder of VicTouch's private signing key can make that signature, and that
+key is not in the code on GitHub, on the website or on the screen. Anyone else, whether they are on the
 internet, on your home Wi-Fi or inside the GitHub account, can't get their own firmware onto
 the screen over Wi-Fi.
 
