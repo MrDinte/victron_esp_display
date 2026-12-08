@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 /** How the screen reaches the GX device (Settings::link). */
 inline constexpr uint8_t LINK_LOCAL = 0;  // straight to the GX's own MQTT broker, on the same network
@@ -101,6 +102,25 @@ void setDimAfter(uint8_t minutes);
 void setBrightness(uint8_t percent);
 /** Wi-Fi signal in dBm (e.g. -58), or 0 when not on Wi-Fi. */
 int wifiRssi();
+
+// ---- Changing Wi-Fi on the screen itself, without a phone ----
+struct FoundWifi {
+  std::string ssid;
+  int rssi;   // dBm
+  bool open;  // no password
+};
+/** Look for nearby Wi-Fi now (takes a few seconds; wifiScanning() until done). */
+void scanWifi();
+bool wifiScanning();
+/** What the last look found, strongest first. */
+std::vector<FoundWifi> foundWifi();
+/** Try this network. It is saved only once the screen has joined it; if it can't
+ *  (wrong password, not found), the screen goes back to the Wi-Fi it had. */
+void joinWifi(const std::string& ssid, const std::string& pass);
+enum class Join { Idle, Trying, Joined, Failed };
+Join joinState();
+/** Why the last try failed, in plain words ("Wrong password"). */
+std::string joinProblem();
 }  // namespace net
 
 /** Name of the setup hotspot. */

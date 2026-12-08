@@ -4,6 +4,8 @@
 // the edge ring shows the battery charge (solar against yesterday on the Solar page).
 #include <cstdarg>
 #include <ctime>
+#include <string>
+#include <vector>
 
 #include "board.h"
 #include "ui.h"
@@ -49,6 +51,8 @@ static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dWifi, *dUp;
 enum { C_ROW_WIFI, C_ROW_ADDR, C_ROW_NET, C_ROW_GX, C_ROW_MQTT, C_ROW_DATA, C_ROWS };
 static lv_obj_t *cDot[C_ROWS], *cVal[C_ROWS], *cProblem;
 static uint32_t installAskedAt = 0;
+static lv_obj_t* nSetupBtn;  // "Choose Wi-Fi" on the Now page while there's no Wi-Fi
+static void openWifiPicker();
 
 static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 
@@ -105,6 +109,16 @@ static lv_obj_t* pill(lv_obj_t* parent, int w, int y, lv_event_cb_t cb, lv_event
   return l;
 }
 
+/** A bigger pill (42 px, 20 px text) for the Wi-Fi screens. */
+static lv_obj_t* bigPill(lv_obj_t* parent, int w, int y, lv_event_cb_t cb) {
+  lv_obj_t* l = pill(parent, w, y, cb);
+  lv_obj_t* b = lv_obj_get_parent(l);
+  lv_obj_set_height(b, 42);
+  lv_obj_set_style_radius(b, 21, 0);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+  return l;
+}
+
 /** Power with its unit in one string, or "-" when unknown. */
 static const char* power(char* b, size_t n, float kw) {
   if (std::isnan(kw)) return DASH;
@@ -151,6 +165,10 @@ static void roundNow(lv_obj_t* t) {
   lv_obj_align(nSetup, LV_ALIGN_TOP_MID, 0, 92);
   lv_label_set_long_mode(nSetup, LV_LABEL_LONG_WRAP);
   lv_obj_add_flag(nSetup, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t* sb = bigPill(t, 220, 196, [](lv_event_t*) { openWifiPicker(); });
+  lv_label_set_text(sb, LV_SYMBOL_WIFI "  Choose Wi-Fi");
+  nSetupBtn = lv_obj_get_parent(sb);
+  lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void roundBattery(lv_obj_t* t) {
@@ -286,7 +304,7 @@ static void roundSettings(lv_obj_t* t) {
   lv_label_set_long_mode(xAddr, LV_LABEL_LONG_DOT);
   xWifi = centred(t, &lv_font_montserrat_14, C_MUTED, 82);
   lv_label_set_long_mode(xWifi, LV_LABEL_LONG_DOT);
-  lv_obj_t* cw = pill(t, 190, 104, [](lv_event_t*) { net::openSetupHotspot(); });
+  lv_obj_t* cw = pill(t, 190, 104, [](lv_event_t*) { openWifiPicker(); });
   lv_label_set_text(cw, LV_SYMBOL_WIFI "  Change Wi-Fi");
   xPal = pill(t, 220, 144, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
   xTheme = pill(t, 240, 184, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
@@ -504,6 +522,342 @@ static void buildWifiBox(lv_obj_t* scr) {
   lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
 }
 
+
+// ---- Change Wi-Fi on the screen itself, no phone needed ------------------------------
+// A list of nearby networks, then a big keyboard for the password. The screen tries the
+// network before saving it, so a typo doesn't lose the Wi-Fi it had.
+enum { WV_OFF, WV_LIST, WV_PASS, WV_NAME, WV_JOIN };
+enum { ROW_AGAIN = -1, ROW_NAME = -2, ROW_PHONE = -3 };
+static int wifiView = WV_OFF, keyPage = 0;
+static std::string wifiPicked, wifiTyped;  // kept when the screen is rebuilt (colours change)
+static bool listScanning = false, keyNote = false;
+static std::vector<net::FoundWifi> listNets;
+static uint32_t joinedAt = 0;
+static lv_obj_t *pickBox, *pickList, *keyBox, *keyBack, *keyText, *keys;
+static lv_obj_t *joinBox, *joinSpin, *joinMsg, *joinAgain, *joinOther;
+
+// Keyboard: 4 pages of big keys, 7 to a row (alphabetical: a QWERTY row of 10 would need
+// small keys on a round screen). The bottom row has hidden spacers at the ends, where the
+// round edge cuts in. Every page has its keys in the same places:
+enum { K_DEL = 26, K_MODE_A = 28, K_MODE_B = 29, K_SPACE = 30, K_JOIN = 31, K_COUNT = 33 };
+static const char* KB_LOWER[] = {"a", "b", "c", "d", "e", "f", "g", "\n", "h", "i", "j", "k", "l", "m", "n", "\n",
+                                 "o", "p", "q", "r", "s", "t", "u", "\n", "v", "w", "x", "y", "z", LV_SYMBOL_BACKSPACE, "\n",
+                                 " ", "ABC", "123", " ", "Join", " ", ""};
+static const char* KB_UPPER[] = {"A", "B", "C", "D", "E", "F", "G", "\n", "H", "I", "J", "K", "L", "M", "N", "\n",
+                                 "O", "P", "Q", "R", "S", "T", "U", "\n", "V", "W", "X", "Y", "Z", LV_SYMBOL_BACKSPACE, "\n",
+                                 " ", "abc", "123", " ", "Join", " ", ""};
+static const char* KB_NUM[] = {"1", "2", "3", "4", "5", "6", "7", "\n", "8", "9", "0", "-", "_", ".", "@", "\n",
+                               "!", "#", "$", "%", "&", "*", "+", "\n", "=", "?", "/", ":", ";", LV_SYMBOL_BACKSPACE, "\n",
+                               " ", "abc", "#+=", " ", "Join", " ", ""};
+static const char* KB_SYM[] = {"(", ")", "[", "]", "{", "}", "~", "\n", "<", ">", "\\", "|", "^", "`", ",", "\n",
+                               "'", "\"", ".", "-", "_", "@", "#", "\n", "&", "*", "+", "=", "?", LV_SYMBOL_BACKSPACE, "\n",
+                               " ", "abc", "123", " ", "Join", " ", ""};
+static const char** KB_MAPS[4] = {KB_LOWER, KB_UPPER, KB_NUM, KB_SYM};
+static const int MODE_A[4] = {1, 0, 0, 0}, MODE_B[4] = {2, 2, 3, 2};  // page each mode key goes to
+static lv_btnmatrix_ctrl_t kbCtrl[K_COUNT];
+
+static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+
+static lv_obj_t* fullBox(lv_obj_t* scr) {
+  lv_obj_t* b = plain(scr);
+  lv_obj_set_size(b, S, S);
+  lv_obj_set_style_bg_color(b, C_BG, 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);  // keep touches off the page underneath
+  lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+  return b;
+}
+
+static void setKeyPage(int p) {
+  keyPage = p;
+  lv_btnmatrix_set_map(keys, KB_MAPS[p]);
+  lv_btnmatrix_set_ctrl_map(keys, kbCtrl);
+}
+
+/** What's typed so far, big; the end of it when it's too long to fit. */
+static void showTyped() {
+  const lv_font_t* f = &lv_font_montserrat_24;
+  if (keyNote) {
+    lv_obj_set_style_text_font(keyText, &lv_font_montserrat_18, 0);
+    lv_obj_set_style_text_color(keyText, C_WARN, 0);
+    lv_label_set_text(keyText, "At least 8 characters");
+    return;
+  }
+  if (wifiTyped.empty()) {
+    lv_obj_set_style_text_font(keyText, &lv_font_montserrat_18, 0);
+    lv_obj_set_style_text_color(keyText, C_MUTED, 0);
+    lv_label_set_text(keyText, wifiView == WV_NAME ? "Type the Wi-Fi name" : "Type the password");
+    return;
+  }
+  lv_obj_set_style_text_font(keyText, f, 0);
+  lv_obj_set_style_text_color(keyText, C_INK, 0);
+  std::string tail = wifiTyped, shown;
+  for (bool cut = false;; cut = true) {
+    shown = cut ? "..." + tail : tail;
+    lv_point_t sz;
+    lv_txt_get_size(&sz, shown.c_str(), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (sz.x <= 226 || tail.size() <= 1) break;
+    tail.erase(0, 1);
+  }
+  lv_label_set_text(keyText, shown.c_str());
+}
+
+static void setWifiView(int v);
+
+static void keyEvent(lv_event_t* e) {
+  lv_obj_t* m = lv_event_get_target(e);
+  const uint16_t id = lv_btnmatrix_get_selected_btn(m);
+  if (id == LV_BTNMATRIX_BTN_NONE) return;
+  keyNote = false;
+  const size_t max = wifiView == WV_NAME ? 32 : 63;
+  if (id == K_DEL) {
+    if (!wifiTyped.empty()) wifiTyped.pop_back();
+  } else if (id == K_MODE_A) {
+    setKeyPage(MODE_A[keyPage]);
+  } else if (id == K_MODE_B) {
+    setKeyPage(MODE_B[keyPage]);
+  } else if (id == K_SPACE) {
+    if (wifiTyped.size() < max) wifiTyped += ' ';
+  } else if (id == K_JOIN) {
+    if (wifiView == WV_NAME) {
+      if (wifiTyped.empty()) return;
+      wifiPicked = wifiTyped;
+      wifiTyped.clear();
+      setWifiView(WV_PASS);  // no password: press Join with nothing typed
+      return;
+    }
+    if (!wifiTyped.empty() && wifiTyped.size() < 8) {
+      keyNote = true;
+    } else {
+      net::joinWifi(wifiPicked, wifiTyped);
+      setWifiView(WV_JOIN);
+      return;
+    }
+  } else {
+    const char* k = lv_btnmatrix_get_btn_text(m, id);
+    if (k && wifiTyped.size() < max) wifiTyped += k;
+  }
+  showTyped();
+}
+
+static void listRow(const char* text, int id, bool current) {
+  lv_obj_t* b = lv_btn_create(pickList);
+  lv_obj_set_size(b, lv_pct(100), 52);
+  lv_obj_set_style_radius(b, 14, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_set_style_pad_hor(b, 14, 0);
+  if (id >= 0) {
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+  } else {  // actions look different from networks
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(b, C_FAINT, 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+  }
+  lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_t* l = label(b, &lv_font_montserrat_22, id >= 0 ? C_INK : C_MUTED, text);
+  lv_obj_set_width(l, current ? 196 : 226);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+  if (current) {
+    lv_obj_t* tick = label(b, &lv_font_montserrat_22, C_GOOD, LV_SYMBOL_OK);
+    lv_obj_align(tick, LV_ALIGN_RIGHT_MID, 0, 0);
+  }
+  lv_obj_add_event_cb(
+      b,
+      [](lv_event_t* e) {
+        const int i = (int)(intptr_t)lv_event_get_user_data(e);
+        if (i == ROW_AGAIN) {
+          net::scanWifi();
+          setWifiView(WV_LIST);
+        } else if (i == ROW_NAME) {
+          wifiPicked.clear();
+          wifiTyped.clear();
+          setWifiView(WV_NAME);
+        } else if (i == ROW_PHONE) {
+          setWifiView(WV_OFF);
+          net::openSetupHotspot();
+        } else if (i >= 0 && i < (int)listNets.size()) {
+          wifiPicked = listNets[i].ssid;
+          wifiTyped.clear();
+          if (listNets[i].open) {
+            net::joinWifi(wifiPicked, "");
+            setWifiView(WV_JOIN);
+          } else {
+            setWifiView(WV_PASS);
+          }
+        }
+      },
+      LV_EVENT_CLICKED, (void*)(intptr_t)id);
+}
+
+static void fillList() {
+  listScanning = net::wifiScanning();
+  lv_obj_clean(pickList);
+  lv_obj_scroll_to_y(pickList, 0, LV_ANIM_OFF);
+  if (listScanning || (listNets = net::foundWifi()).empty()) {
+    lv_obj_t* l = label(pickList, &lv_font_montserrat_22, C_MUTED, listScanning ? "Looking for Wi-Fi..." : "No Wi-Fi found");
+    lv_obj_set_width(l, lv_pct(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_ver(l, 14, 0);
+    if (listScanning) return;
+  }
+  const std::string cur = net::ssidInUse();
+  for (size_t i = 0; i < listNets.size(); i++) listRow(listNets[i].ssid.c_str(), (int)i, listNets[i].ssid == cur);
+  listRow(LV_SYMBOL_REFRESH "  Look again", ROW_AGAIN, false);
+  listRow(LV_SYMBOL_EDIT "  Type a name", ROW_NAME, false);
+  listRow("Use a phone", ROW_PHONE, false);
+}
+
+static void updateJoin() {
+  const net::Join j = net::joinState();
+  const bool trying = j == net::Join::Trying || j == net::Join::Idle;
+  show(joinSpin, trying);
+  show(joinAgain, j == net::Join::Failed);
+  show(lv_obj_get_parent(joinOther), !trying);
+  if (trying) {
+    lv_obj_set_style_text_color(joinMsg, C_INK, 0);
+    lv_label_set_text_fmt(joinMsg, "Joining\n%s ...", wifiPicked.c_str());
+  } else if (j == net::Join::Joined) {
+    lv_obj_set_style_text_color(joinMsg, C_GOOD, 0);
+    lv_label_set_text_fmt(joinMsg, "Connected to\n%s", wifiPicked.c_str());
+    lv_label_set_text(joinOther, "Done");
+    if (!joinedAt) joinedAt = lv_tick_get();
+    if (lv_tick_elaps(joinedAt) > 5000) setWifiView(WV_OFF);  // closes by itself
+  } else {
+    lv_obj_set_style_text_color(joinMsg, C_WARN, 0);
+    lv_label_set_text_fmt(joinMsg, "%s\n%s", net::joinProblem().c_str(), wifiPicked.c_str());
+    lv_label_set_text(joinOther, "Choose another");
+  }
+}
+
+static void setWifiView(int v) {
+  wifiView = v;
+  show(pickBox, v == WV_LIST);
+  show(keyBox, v == WV_PASS || v == WV_NAME);
+  show(joinBox, v == WV_JOIN);
+  if (v == WV_LIST) fillList();
+  if (v == WV_PASS || v == WV_NAME) {
+    std::string back = LV_SYMBOL_LEFT "  ";
+    back += v == WV_NAME ? "Wi-Fi name" : wifiPicked;
+    lv_label_set_text(keyBack, back.c_str());
+    showTyped();
+  }
+  if (v == WV_JOIN) {
+    joinedAt = 0;
+    updateJoin();
+  }
+  if (v == WV_OFF) wifiTyped.clear();
+}
+
+static void openWifiPicker() {
+  net::scanWifi();
+  wifiPicked.clear();
+  wifiTyped.clear();
+  keyNote = false;
+  if (keyBox) setKeyPage(0);
+  setWifiView(WV_LIST);
+}
+
+static void buildWifiPicker(lv_obj_t* scr) {
+  // the list of networks
+  pickBox = fullBox(scr);
+  centred(pickBox, &lv_font_montserrat_24, C_INK, 22, "Choose Wi-Fi");
+  pickList = plain(pickBox);
+  lv_obj_add_flag(pickList, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(pickList, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(pickList, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_size(pickList, 272, 216);
+  lv_obj_align(pickList, LV_ALIGN_TOP_MID, 0, 60);
+  lv_obj_set_flex_flow(pickList, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(pickList, 8, 0);
+  lv_label_set_text(bigPill(pickBox, 150, 284, [](lv_event_t*) { setWifiView(WV_OFF); }), "Cancel");
+
+  // the keyboard, for the password (or the name of a hidden network)
+  keyBox = fullBox(scr);
+  keyBack = label(keyBox, &lv_font_montserrat_20, C_MUTED, "");
+  lv_obj_set_width(keyBack, 200);
+  lv_label_set_long_mode(keyBack, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_align(keyBack, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_ver(keyBack, 6, 0);
+  lv_obj_align(keyBack, LV_ALIGN_TOP_MID, 0, 16);
+  lv_obj_add_flag(keyBack, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(keyBack, [](lv_event_t*) { setWifiView(WV_LIST); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* field = plain(keyBox);
+  lv_obj_set_size(field, 250, 42);
+  lv_obj_align(field, LV_ALIGN_TOP_MID, 0, 54);
+  lv_obj_set_style_radius(field, 10, 0);
+  lv_obj_set_style_bg_color(field, C_TILE, 0);
+  lv_obj_set_style_bg_opa(field, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(field, C_ACCENT, 0);
+  lv_obj_set_style_border_width(field, 2, 0);
+  keyText = label(field, &lv_font_montserrat_24, C_INK, "");
+  lv_obj_center(keyText);
+  for (int i = 0; i < K_COUNT; i++) kbCtrl[i] = 1 | LV_BTNMATRIX_CTRL_CLICK_TRIG | LV_BTNMATRIX_CTRL_NO_REPEAT;
+  kbCtrl[K_DEL] = 2;  // acts on press and repeats while held
+  kbCtrl[27] = kbCtrl[32] = 2 | LV_BTNMATRIX_CTRL_HIDDEN;
+  kbCtrl[K_MODE_A] = kbCtrl[K_MODE_B] = 4 | LV_BTNMATRIX_CTRL_CLICK_TRIG | LV_BTNMATRIX_CTRL_NO_REPEAT;
+  kbCtrl[K_SPACE] = 3 | LV_BTNMATRIX_CTRL_CLICK_TRIG | LV_BTNMATRIX_CTRL_NO_REPEAT;
+  kbCtrl[K_JOIN] = 4 | LV_BTNMATRIX_CTRL_CLICK_TRIG | LV_BTNMATRIX_CTRL_NO_REPEAT | LV_BTNMATRIX_CTRL_CHECKED;
+  keys = lv_btnmatrix_create(keyBox);
+  lv_obj_set_size(keys, 316, 212);
+  lv_obj_align(keys, LV_ALIGN_TOP_MID, 0, 102);
+  lv_obj_set_style_bg_opa(keys, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(keys, 0, 0);
+  lv_obj_set_style_outline_width(keys, 0, 0);
+  lv_obj_set_style_pad_all(keys, 0, 0);
+  lv_obj_set_style_pad_row(keys, 5, 0);
+  lv_obj_set_style_pad_column(keys, 5, 0);
+  lv_obj_set_style_bg_color(keys, C_TILE, LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(keys, LV_OPA_COVER, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(keys, C_FAINT, LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(keys, C_ACCENT, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(keys, C_INK, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(keys, lv_color_white(), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_font(keys, &lv_font_montserrat_22, LV_PART_ITEMS);
+  lv_obj_set_style_radius(keys, 8, LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(keys, 0, LV_PART_ITEMS);
+  lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS);
+  lv_obj_add_event_cb(keys, keyEvent, LV_EVENT_VALUE_CHANGED, nullptr);
+  setKeyPage(keyPage);
+
+  // joining, then joined or not
+  joinBox = fullBox(scr);
+  joinSpin = lv_spinner_create(joinBox, 1000, 60);
+  lv_obj_set_size(joinSpin, 56, 56);
+  lv_obj_align(joinSpin, LV_ALIGN_TOP_MID, 0, 60);
+  lv_obj_set_style_arc_color(joinSpin, C_FAINT, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(joinSpin, C_ACCENT, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_width(joinSpin, 6, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(joinSpin, 6, LV_PART_INDICATOR);
+  joinMsg = label(joinBox, &lv_font_montserrat_24, C_INK, "");
+  lv_obj_set_width(joinMsg, 270);
+  lv_obj_set_style_text_align(joinMsg, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(joinMsg, LV_LABEL_LONG_WRAP);
+  lv_obj_align(joinMsg, LV_ALIGN_TOP_MID, 0, 132);
+  lv_obj_t* again = bigPill(joinBox, 210, 222, [](lv_event_t*) { setWifiView(WV_PASS); });
+  lv_label_set_text(again, "Try again");
+  joinAgain = lv_obj_get_parent(again);
+  joinOther = bigPill(joinBox, 210, 272, [](lv_event_t*) {
+    if (net::joinState() == net::Join::Joined) setWifiView(WV_OFF);
+    else {
+      net::scanWifi();
+      setWifiView(WV_LIST);
+    }
+  });
+  setWifiView(wifiView);  // the same view again after a rebuild
+}
+
+#ifdef GC_SIM
+void simWifiPicker(int view, int page, const char* picked, const char* typed) {
+  wifiPicked = picked;
+  wifiTyped = typed;
+  setKeyPage(page);
+  setWifiView(view);
+}
+#endif
+
 // ---- build ---------------------------------------------------------------------
 static void onScroll(lv_event_t*) { page = lv_obj_get_index(lv_tileview_get_tile_act(tiles)); }
 
@@ -570,6 +924,7 @@ void create() {
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
   }
   buildWifiBox(scr);
+  buildWifiPicker(scr);
   update();
 }
 
@@ -586,6 +941,15 @@ void showPage(int p) {
 }
 
 void knob(int clicks) {
+  if (wifiView == WV_LIST) {  // the knob scrolls the list of networks
+    lv_obj_scroll_by_bounded(pickList, 0, -clicks * 60, LV_ANIM_ON);
+    return;
+  }
+  if (wifiView == WV_PASS || wifiView == WV_NAME) {  // ...or flips the keyboard page
+    setKeyPage(((keyPage + clicks) % 4 + 4) % 4);
+    return;
+  }
+  if (wifiView == WV_JOIN) return;
   page = ((page + clicks) % PAGES + PAGES) % PAGES;  // round and round
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
 }
@@ -598,14 +962,17 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   const bool needSetup = net::apMode() || (!s.demo && !gxSetUp(s));
   if (needSetup) {
     if (net::apMode())
-      lv_label_set_text_fmt(nSetup, "To set up, join the Wi-Fi\n#%s " AP_NAME_STR "#\non your phone", hx(C_ACCENT));
+      lv_label_set_text_fmt(nSetup, "Not on Wi-Fi.\nChoose it here, or join\n#%s " AP_NAME_STR "#\non a phone", hx(C_ACCENT));
     else
       lv_label_set_text_fmt(nSetup, "Open\n#%s %s#\non your phone to finish setting up", hx(C_ACCENT), net::address().c_str());
     lv_obj_clear_flag(nSetup, LV_OBJ_FLAG_HIDDEN);
+    if (net::apMode()) lv_obj_clear_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(nBody, LV_OBJ_FLAG_HIDDEN);
     return;
   }
   lv_obj_add_flag(nSetup, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(nBody, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(nAcLbl, acInName(l, s));
   if (!ok) {
@@ -807,6 +1174,10 @@ void update() {
   const Live l = liveGet();
   const Settings s = net::settings();
   const bool ok = fresh(l);
+
+  // Change Wi-Fi on the screen
+  if (wifiView == WV_LIST && listScanning && !net::wifiScanning()) fillList();
+  if (wifiView == WV_JOIN) updateJoin();
 
   // "Change Wi-Fi" hotspot open
   if (net::setupHotspotByHand()) {
