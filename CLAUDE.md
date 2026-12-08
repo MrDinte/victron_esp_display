@@ -33,7 +33,13 @@ CC BY-NC.
   "stop asking me to merge your changes"). A merge to `main` publishes: raise `EH_VERSION` when
   screens should be offered the update.
 - Keep answers short and get on with it (owner, 2026-12-08: "stop wasting my time").
-- OTA works the same way as GridCheck: signed, from GitHub Pages, checked at start and twice a day, red dot, **never auto-installs**.
+- **Every change goes on every screen** (owner, 2026-12-08: "Always code both round and 7inch and
+  even the 4inch version for every change"): the knob, the 7" and the 4" (once that board exists in
+  the project). Don't ship a feature on one screen only.
+- OTA works the same way as GridCheck: signed, from GitHub Pages, **never auto-installs**. Since 0.3.2
+  (owner: "make the red dot appear when updates available and auto check this") it checks at start,
+  every hour, 5 min after a failed check and whenever Wi-Fi comes back. The red dot shows on the 7"
+  Settings button, and on the knob's Settings shortcut (Now page) and Settings page dot.
 - Several colour palettes, each in dark and light.
 
 ## Build
@@ -160,7 +166,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page; 0.3.1 screen sleeps (backlight off) after 10 min, both screens), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page; 0.3.1 screen sleeps (backlight off) after 10 min, both screens; 0.3.2 hourly update checks, red dot on the knob), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -362,7 +368,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - `tools/sign.py` appends an ECDSA P-256 signature with the trailer `GCSIG001`. `ota_verify.cpp` checks it
   against `src/signing_pub.h` (VicTouch's own key since session 2; it was GridCheck's before). The error text says "isn't signed with the VicTouch key".
 - The OTA JSON lives at `docs/firmware/ota.json` (7") and `docs/firmware/knob18/ota.json`. It is checked at boot and
-  every 12 h; the red dot shows when an update is available. It only installs when the user taps (twice on the knob).
+  every hour (`CHECK_EVERY_MS` in `ota.cpp`); the red dot (`ota::showDot()`) shows when an update is available. It only installs when the user taps (twice on the knob).
 
 ### Known loose ends noticed while writing
 - `ui_pages.cpp` `updateToday` builds a std::string inline for the SOC range: fine, but
