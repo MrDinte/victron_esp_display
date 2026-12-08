@@ -100,17 +100,56 @@ sim/render_round.sh                     # knob
 - The degree sign is in built-in Montserrat (0xB0).
 - LVGL chart values are 16-bit: scale before storing (see History page).
 
-## Status / to do
+## Status (end of session 1, 2026-12-08)
 
-(Update this list at the end of every session.)
+**Stopped at the owner's request. Nothing has been compiled yet.** All source files are
+written but `pio run` has not been tried, so expect a round of compile fixes first.
 
-- [x] Copied the GridCheck base (board, OTA, net, data, fonts, sim, docs)
-- [x] MQTT client + store + demo mode
-- [x] 7" UI: shell, Now, Settings, Battery, Solar, AC, Tanks, Today, History
-- [ ] Knob UI (`ui_round.cpp`)
-- [ ] `main.cpp`
-- [ ] CMake names (`victouch`), remove MicroLink/Tailscale bits, version 0.1.0
-- [ ] Sim adapted and screenshots checked
-- [ ] package.sh, install page, GitHub Actions workflow (build, sign, Pages)
-- [ ] README
-- [ ] Both envs build
+Done (all on branch `claude/keen-mayer-pk0hy0`):
+- [x] GridCheck base copied (board drivers, OTA + signing, net/setup page, data logger, fonts, sim, docs/install page)
+- [x] `model.h`, `victron.h`, `victron_store.cpp` (store, compose, demo), `victron.cpp` (esp-mqtt client)
+- [x] `net.cpp/.h` rewritten for VicTouch settings (GX IP, MQTT port/user/password, portal ID, demo, AC name, low SOC %, C/F, palette, theme, dimming)
+- [x] `data.cpp/.h` (minute samples + daily totals, no tariffs/forecast)
+- [x] `ui_common.*`, `ui.cpp` (7" shell, Now, Settings), `ui_pages.cpp` (7" Battery, Solar, AC, Tanks & temps, Today, History)
+- [x] `ui_round.cpp` (knob: Now, Battery, Solar, AC input, Tanks & temps, Today, Settings, This screen, Connection)
+- [x] `main.cpp` (UI task + dimming; `victron::begin()` runs its own task), `ui.h` (`setRanges(int history)`)
+- [x] `tools/make_fonts.sh` + regenerated fonts (18 icons, `eh_icons_28` added)
+
+## Next steps (in order)
+
+1. **Leftover GridCheck bits:**
+   - `CMakeLists.txt`: project names `victouch` / `victouch-knob18` (OTA checks this name), drop the `microlink` EXCLUDE_COMPONENTS line.
+   - `src/CMakeLists.txt`: remove `vpn.cpp`, `modbus.cpp`, `tariff.cpp` mentions. 7" builds without `board_knob.cpp`/`ui_round.cpp`; the knob builds without `board.cpp`/`ui.cpp`/`ui_pages.cpp`. Both need `victron.cpp`, `victron_store.cpp`, `ui_common.cpp`; esp-mqtt needs `mqtt` in REQUIRES/PRIV_REQUIRES.
+   - `sdkconfig.defaults.knob18`: remove the MicroLink/Tailscale section.
+   - `platformio.ini`: `EH_VERSION "0.1.0"`, comments.
+   - `src/ota.h` line ~44 still says GridCheck. The `fmtTemp` comment in `ui_common.h` is out of date (the degree sign is used).
+2. **Build both envs** (`pio run -e waveshare_7b`, `pio run -e knob18`) and fix errors. Things to check: `constrain()` exists in `compat.h`; `<string>`/`<algorithm>`/`<cmath>` includes in `ui_pages.cpp`/`ui_round.cpp`; `AP_NAME_STR` is defined in `net.h`; the `Live` field names match `model.h`.
+3. **Sim:** `sim/build.sh` should compile `victron_store.cpp` + `ui_common.cpp` (not `tariff`/`modbus`). `sim/sim_main.cpp` needs stubs for `victron::status/connected/messagesPerMinute`, `net::*`, `data::*`, `ota::*` and `board::*`, and should use `demoFill()` for data. Render every page on both screens, look at the PNGs and fix the layout.
+4. **Release tooling:**
+   - `tools/package.sh`: names `victouch-7b` / `victouch-knob18`, manifest name "VicTouch".
+   - `docs/index.html`: install page text.
+   - `.github/workflows/`: build both envs on push; on main, sign with secret `SIGNING_KEY` (`tools/sign.py`) and deploy `docs/` to Pages.
+5. **README.md** for the owner: what it shows, how to turn on MQTT on the GX (incl. security profile), first install over USB from the web installer, setup hotspot, OTA, colours.
+6. Update `THIRD_PARTY.md` and `TECH_NOTES.md` (still GridCheck text).
+
+## What the owner has to do (tell them when the build works)
+
+- Add repo secret `SIGNING_KEY` = the contents of the GridCheck `keys/signing_key.pem` (same key pair).
+- Settings → Pages → Source: GitHub Actions. Merge to main to publish.
+- On the GX: turn on MQTT. Set Local network security to Unsecured, or Weak and enter the GX password on the VicTouch phone page.
+- First install over USB from the web installer page; updates then come over the air.
+
+## Reference links
+
+- Victron dbus-flashmq (MQTT topics, keepalive): https://github.com/victronenergy/dbus-flashmq
+- Keepalive discussion: https://community.victronenergy.com/t/keepalive-cerbo-mqtt-telegraf-influx-grafana/60367
+- Only system/0/Serial published (no keepalive): https://community.victronenergy.com/t/mqtt-not-publishing-on-lan-only-serial/40210 and https://communityarchive.victronenergy.com/questions/6553/mqtt-only-see-system0serial.html
+- PowerDot (layout inspiration): https://energynexus.at/geraete/powerdot
+- Caravan example (CC BY-NC, ideas only, no code): https://github.com/fredrikrudin/esp32-S3-ws4-caravan
+- GridCheck base: https://github.com/MrDinte/GridCheck_Screen (clone it again for reference: session scratch copies don't survive)
+
+## Tool notes
+
+- Fonts: `npm i lv_font_conv` somewhere, then `LVGL_DIR=<.pio/libdeps/<env>/lvgl> tools/make_fonts.sh` (needs the LVGL `scripts/built_in_font` folder, i.e. after one `pio run`).
+- The PlatformIO/ESP-IDF toolchain works in the cloud container (the GridCheck knob build took about 200 s from cold).
+- Commit messages end with the Co-Authored-By / Claude-Session lines. No model names in repo files.
