@@ -123,9 +123,9 @@ Done:
 
 ## Next steps
 
-1. Watch the first GitHub Actions run (branch build). Fix it if it fails.
-2. Owner: merge to `main`, add the `SIGNING_KEY` secret, set Pages source to GitHub Actions
-   (see below). The first `main` run publishes the install page and firmware.
+1. Branch builds pass in GitHub Actions (first green run: 2bf521b).
+2. Owner: merge to `main` and set Pages source to GitHub Actions
+   (see below). The `SIGNING_KEY` secret is already added. The first `main` run publishes the install page and firmware.
 3. First test on real hardware with a real GX device. Things to watch:
    - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
    - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
@@ -138,8 +138,8 @@ Done:
 
 ## What the owner has to do (tell them when the build works)
 
-- Add repo secret `SIGNING_KEY` = the whole text of the VicTouch `keys/signing_key.pem` (made in
-  session 2 and shown to the owner once; it is not in the repo). Keep a backup copy (password manager).
+- [x] Repo secret `SIGNING_KEY` added by the owner (2026-12-08) = the whole text of the VicTouch
+  private key, made in session 2. The owner keeps a backup copy; the container copy was deleted.
 - Settings → Pages → Source: GitHub Actions. Merge to main to publish.
 - On the GX: turn on MQTT. Set Local network security to Unsecured, or Weak and enter the GX password on the VicTouch phone page.
 - First install over USB from the web installer page; updates then come over the air.
