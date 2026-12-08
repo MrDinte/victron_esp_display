@@ -61,7 +61,7 @@ static lv_obj_t *xAddr, *xWifi, *xPal, *xTheme, *xFw, *xReset;
 // "Change Wi-Fi": the setup hotspot is open; a QR code for the phone to join it
 static lv_obj_t *wifiBox, *wifiCard, *wifiSteps, *wifiWait, *wifiClose;
 // This screen
-static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dWifi, *dUp;
+static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dSleep, *dWifi, *dUp;
 // Connection: each link from Wi-Fi to the GX device, with a coloured dot
 enum { C_ROW_WIFI, C_ROW_ADDR, C_ROW_NET, C_ROW_GX, C_ROW_MQTT, C_ROW_DATA, C_ROWS };
 static lv_obj_t *cDot[C_ROWS], *cVal[C_ROWS], *cProblem;
@@ -522,7 +522,7 @@ static void roundControls(lv_obj_t* t) {
     lv_obj_set_size(sw, 64, 34);
     lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -12, 0);
     lv_obj_set_style_bg_color(sw, C_FAINT, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(sw, C_GOOD, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, C_GOOD, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(sw, lv_color_white(), LV_PART_KNOB);
     lv_obj_add_event_cb(sw, switchTap, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)i);
     lv_obj_t* h = qHold[i] = lv_btn_create(r);
@@ -641,14 +641,20 @@ static void roundScreen(lv_obj_t* t) {
   dBright = label(row, &lv_font_montserrat_16, C_MUTED, "");
   lv_label_set_recolor(dBright, true);
   lv_obj_align(dBright, LV_ALIGN_CENTER, 0, 0);
-  dDim = pill(t, 220, 178, [](lv_event_t*) {
+  dDim = pill(t, 220, 174, [](lv_event_t*) {
     const uint8_t cur = net::settings().dimAfterMin;
     int i = 0;
     while (i < 5 && DIM_CHOICES[i] != cur) i++;
     net::setDimAfter(DIM_CHOICES[(i + 1) % 5]);
   });
-  dWifi = centred(t, &lv_font_montserrat_14, C_MUTED, 226);
-  dUp = centred(t, &lv_font_montserrat_14, C_MUTED, 248);
+  dSleep = pill(t, 220, 214, [](lv_event_t*) {
+    const uint8_t cur = net::settings().sleepAfterMin;
+    int i = 0;
+    while (i < 6 && SLEEP_CHOICES[i] != cur) i++;
+    net::setSleepAfter(SLEEP_CHOICES[(i + 1) % 6]);
+  });
+  dWifi = centred(t, &lv_font_montserrat_14, C_MUTED, 258);
+  dUp = centred(t, &lv_font_montserrat_14, C_MUTED, 278);
 }
 
 static void updateScreenPage(const Settings& s) {
@@ -668,7 +674,9 @@ static void updateScreenPage(const Settings& s) {
   }
   lv_label_set_text_fmt(dBright, "Brightness #%s %u%%#", hx(C_INK), s.brightness);
   if (s.dimAfterMin) lv_label_set_text_fmt(dDim, "Dim after %u min", s.dimAfterMin);
-  else lv_label_set_text(dDim, "Screen always on");
+  else lv_label_set_text(dDim, "Never dims");
+  if (s.sleepAfterMin) lv_label_set_text_fmt(dSleep, "Sleep after %u min", s.sleepAfterMin);
+  else lv_label_set_text(dSleep, "Never sleeps");
   const int rssi = net::wifiRssi();
   const std::string why = net::wifiProblem(true);
   if (!rssi) lv_label_set_text_fmt(dWifi, "Wi-Fi: %s", why.empty() ? "not connected" : why.c_str());
@@ -1086,10 +1094,10 @@ static void buildWifiPicker(lv_obj_t* scr) {
   lv_obj_set_style_pad_column(keys, 5, 0);
   lv_obj_set_style_bg_color(keys, C_TILE, LV_PART_ITEMS);
   lv_obj_set_style_bg_opa(keys, LV_OPA_COVER, LV_PART_ITEMS);
-  lv_obj_set_style_bg_color(keys, C_FAINT, LV_PART_ITEMS | LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(keys, C_ACCENT, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_color(keys, C_FAINT, (lv_style_selector_t)LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(keys, C_ACCENT, (lv_style_selector_t)LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_obj_set_style_text_color(keys, C_INK, LV_PART_ITEMS);
-  lv_obj_set_style_text_color(keys, lv_color_white(), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(keys, lv_color_white(), (lv_style_selector_t)LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_obj_set_style_text_font(keys, &lv_font_montserrat_22, LV_PART_ITEMS);
   lv_obj_set_style_radius(keys, 8, LV_PART_ITEMS);
   lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);

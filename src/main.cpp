@@ -137,7 +137,7 @@ static void uiTask(void*) {
       }
       ui::update();
 
-      // Full brightness after a touch; dim after the timeout, and overnight.
+      // Full brightness after a touch; dim after the timeout, and overnight; off after the sleep timeout.
       bool night = false;
       const time_t now = time(nullptr);
       if (s.nightDim && now > 1700000000) {
@@ -148,8 +148,10 @@ static void uiTask(void*) {
       }
       const uint32_t idleMs = millis() - lastTouchMs;
       const uint32_t awakeMs = (s.dimAfterMin ? s.dimAfterMin : 1) * 60000UL;  // at night a touch wakes it for the timeout (or 1 min)
-      dimmed = idleMs > awakeMs && (night || s.dimAfterMin > 0);
-      const int want = dimmed ? s.dimLevel : s.brightness;
+      // Asleep: backlight off after the sleep timeout (day or night). A touch or the knob wakes it.
+      const bool asleep = s.sleepAfterMin > 0 && idleMs > s.sleepAfterMin * 60000UL;
+      dimmed = asleep || (idleMs > awakeMs && (night || s.dimAfterMin > 0));
+      const int want = asleep ? 0 : dimmed ? s.dimLevel : s.brightness;
       if (want != shownBrightness) {
         board::setBrightness((uint8_t)want);
         shownBrightness = want;
