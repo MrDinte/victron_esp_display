@@ -25,7 +25,10 @@ CC BY-NC.
 - The owner is in Australia: **call the AC input "AC"**, not "Shore" ("we don't call it shore in
   Australia"). "AC" is the default name; Shore / Grid / Generator / "As the GX says" can be
   chosen on the phone page (System card).
-- Develop on branch `claude/keen-mayer-pk0hy0`; push there. No PR unless asked.
+- Develop on branch `claude/keen-mayer-pk0hy0`; push there.
+- **Merge to `main` without asking** once a change builds and CI passes (owner, 2026-12-08:
+  "stop asking me to merge your changes"). Do it through a PR merged with the GitHub API. A merge
+  to `main` publishes: raise `EH_VERSION` when screens should be offered the update.
 - OTA works the same way as GridCheck: signed, from GitHub Pages, checked at start and twice a day, red dot, **never auto-installs**.
 - Several colour palettes, each in dark and light.
 
