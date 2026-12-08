@@ -123,9 +123,10 @@ Done:
 
 ## Next steps
 
-1. Branch builds pass in GitHub Actions (first green run: 2bf521b).
-2. Owner: merge to `main` and set Pages source to GitHub Actions
-   (see below). The `SIGNING_KEY` secret is already added. The first `main` run publishes the install page and firmware.
+1. Done: merged to `main` (MrDinte/victron_touch_esp32_s3#1, 2026-12-08). Pages source is GitHub Actions.
+   The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
+   screens; both published app files were checked with `tools/sign.py verify` against the new key.
+2. Keep working on `claude/keen-mayer-pk0hy0`. Release = raise `EH_VERSION`, then merge to `main`.
 3. First test on real hardware with a real GX device. Things to watch:
    - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
    - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
@@ -140,7 +141,7 @@ Done:
 
 - [x] Repo secret `SIGNING_KEY` added by the owner (2026-12-08) = the whole text of the VicTouch
   private key, made in session 2. The owner keeps a backup copy; the container copy was deleted.
-- Settings → Pages → Source: GitHub Actions. Merge to main to publish.
+- [x] Settings → Pages → Source: GitHub Actions; merged to main; install page live (2026-12-08).
 - On the GX: turn on MQTT. Set Local network security to Unsecured, or Weak and enter the GX password on the VicTouch phone page.
 - First install over USB from the web installer page; updates then come over the air.
 
