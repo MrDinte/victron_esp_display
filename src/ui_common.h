@@ -65,7 +65,7 @@ void fmtPowerUnit(char* buf, size_t n, float kw);
 void fmtTemp(char* buf, size_t n, float c, bool celsius);
 /** "2 h 6 min"; false (nothing written) when not known. */
 bool duration(char* buf, size_t n, float minutes);
-/** What the AC input is called: Shore, Grid, Generator (from the settings or the GX device). */
+/** What the AC input is called: AC (default), Shore, Grid or Generator (phone settings, or as the GX says). */
 const char* acInName(const Live& l, const Settings& s);
 /** The same in lower case for the middle of a sentence ("On shore power"). */
 const char* acInLower(const Live& l, const Settings& s);

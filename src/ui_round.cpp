@@ -142,7 +142,7 @@ static void roundNow(lv_obj_t* t) {
     lv_label_set_long_mode(*sub, LV_LABEL_LONG_DOT);
   };
   col(C - 104, "Solar", C_SOLAR, nullptr, &nSolar, &nSolarSub);
-  col(C, "Shore", C_ACIN, &nAcLbl, &nAc, &nAcSub);
+  col(C, "AC", C_ACIN, &nAcLbl, &nAc, &nAcSub);
   col(C + 104, "Loads", C_LOAD, nullptr, &nLoad, &nLoadSub);
 
   // before set-up, or when Wi-Fi can't be joined: how to reach the phone page
@@ -193,7 +193,7 @@ static void roundSolar(lv_obj_t* t) {
 }
 
 static void roundAc(lv_obj_t* t) {
-  aTitle = centred(t, &lv_font_montserrat_16, C_MUTED, 44, "Shore");
+  aTitle = centred(t, &lv_font_montserrat_16, C_MUTED, 44, "AC");
   aPow = bigValue(t, &eh_num_56, C_ACIN, "W", 64, &aPowUnit);
   aLine = centred(t, &lv_font_montserrat_16, C_MUTED, 130);
   lv_obj_set_width(aLine, 280);
@@ -240,7 +240,7 @@ static void roundTanks(lv_obj_t* t) {
 static void roundToday(lv_obj_t* t) {
   centred(t, &lv_font_montserrat_16, C_MUTED, 46, "Today");
   tSolar = listRow(t, "Solar made", C_SOLAR, 68);
-  tAcIn = listRow(t, "From shore", C_ACIN, 102, &tAcInName);
+  tAcIn = listRow(t, "From AC", C_ACIN, 102, &tAcInName);
   tUsed = listRow(t, "Used", C_LOAD, 136);
   tChg = listRow(t, "Into battery", C_BATT, 170);
   tDis = listRow(t, "Out of battery", C_BATT, 204);

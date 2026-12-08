@@ -435,7 +435,7 @@ static lv_obj_t* bigIn(lv_obj_t* parent, lv_color_t color, lv_obj_t** unitOut) {
 
 void buildAc(lv_obj_t* page) {
   const int cw = (W - 48 - 2 * 16) / 3;
-  lv_obj_t* c1 = card(page, 24, cw, ICON_PLUG, C_ACIN, "Shore", &aInTitle);
+  lv_obj_t* c1 = card(page, 24, cw, ICON_PLUG, C_ACIN, "AC", &aInTitle);
   aInPow = bigIn(c1, C_ACIN, &aInPowU);
   aInState = factRow(c1, "Status", 44);
   aInV = factRow(c1, "Voltage", 44);
@@ -631,7 +631,7 @@ void buildToday(lv_obj_t* page) {
   const int tw = (W - 64 - 3 * 16) / 4;
   auto x = [&](int i) { return 32 + i * (tw + 16); };
   tSolar = statTile(page, x(0), 56, tw, 120, "Solar made", &eh_num_56, C_SOLAR, "kWh");
-  tAcIn = statTile(page, x(1), 56, tw, 120, "From shore", &eh_num_56, C_ACIN, "kWh", nullptr, &tAcInCap);
+  tAcIn = statTile(page, x(1), 56, tw, 120, "From AC", &eh_num_56, C_ACIN, "kWh", nullptr, &tAcInCap);
   tAcLoad = statTile(page, x(2), 56, tw, 120, "AC loads", &eh_num_56, C_LOAD, "kWh");
   tDcLoad = statTile(page, x(3), 56, tw, 120, "DC loads", &eh_num_56, C_DC, "kWh");
   tChg = statTile(page, x(0), 192, tw, 100, "Into battery", &lv_font_montserrat_40, C_BATT, "kWh");

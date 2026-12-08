@@ -118,24 +118,24 @@ bool duration(char* buf, size_t n, float minutes) {
   return true;
 }
 
-/** Grid, generator or shore: the setting, else the input in use, else what the GX says input 1 is. */
-static int acCode(const Live& l, const Settings& s) {
-  static const int FROM_SETTING[4] = {SRC_NONE, SRC_SHORE, SRC_GRID, SRC_GENSET};
-  if (s.acName > 0 && s.acName < 4) return FROM_SETTING[s.acName];
-  for (int c : {l.acSource, l.acInType})
-    if (c == SRC_GRID || c == SRC_GENSET || c == SRC_SHORE) return c;
-  return SRC_NONE;
+/** "AC" (the default), or Shore / Grid / Generator: chosen on the phone page, or as the GX says
+ *  (the input in use, else what the GX's AC input 1 is set to). */
+const char* acInName(const Live& l, const Settings& s) {
+  if (s.acName < AC_NAME_CHOICES - 1) return AC_NAMES[s.acName];
+  for (int c : {l.acSource, l.acInType}) {
+    if (c == SRC_GRID) return "Grid";
+    if (c == SRC_GENSET) return "Generator";
+    if (c == SRC_SHORE) return "Shore";
+  }
+  return "AC";
 }
 
-const char* acInName(const Live& l, const Settings& s) { return sourceName(acCode(l, s)); }
-
 const char* acInLower(const Live& l, const Settings& s) {
-  switch (acCode(l, s)) {
-    case SRC_GRID: return "grid";
-    case SRC_GENSET: return "generator";
-    case SRC_SHORE: return "shore";
-    default: return "AC in";
-  }
+  const char* n = acInName(l, s);
+  if (!strcmp(n, "Shore")) return "shore";
+  if (!strcmp(n, "Grid")) return "grid";
+  if (!strcmp(n, "Generator")) return "generator";
+  return n;  // "AC" stays in capitals
 }
 
 const char* tankIcon(int fluid) {

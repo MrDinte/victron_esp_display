@@ -21,8 +21,8 @@ struct Settings {
   std::string tz = "AEST-10AEDT,M10.1.0,M4.1.0/3";  // POSIX time zone (default Sydney/Melbourne)
   uint8_t brightness = 80;
   std::string pinSalt, pinHash;  // optional settings PIN (hash only)
-  // what the AC input is called when the GX doesn't say ("" = as the GX says: Shore, Grid, Generator)
-  uint8_t acName = 0;           // 0 as the GX says, 1 Shore, 2 Grid, 3 Generator
+  // what the AC input is called on the screen: plain "AC" unless chosen otherwise
+  uint8_t acName = 0;           // index into AC_NAMES: 0 AC, 1 Shore, 2 Grid, 3 Generator, 4 as the GX says
   uint8_t lowSoc = 20;          // battery shows in the warning colour at or below this %
   bool celsius = true;          // temperatures in C (false: F)
   // screen
@@ -41,7 +41,8 @@ inline const char* const PALETTE_NAMES[PALETTES] = {"Victron", "Sunset", "Forest
 /** Theme names, index = Settings::theme. */
 inline const char* const THEME_NAMES[3] = {"Dark", "Light", "Auto"};
 /** Names for the AC input, index = Settings::acName. */
-inline const char* const AC_NAMES[4] = {"As the GX says", "Shore", "Grid", "Generator"};
+inline constexpr int AC_NAME_CHOICES = 5;
+inline const char* const AC_NAMES[AC_NAME_CHOICES] = {"AC", "Shore", "Grid", "Generator", "As the GX says"};
 /** Should the screen be light right now? (Auto: light outside the night hours.) */
 bool themeIsLight(const Settings& s);
 /** Timeout choices offered on screen and on the phone page (minutes; 0 = always on). */

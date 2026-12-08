@@ -1,26 +1,26 @@
 #!/bin/sh
 # Builds the firmware for both screens and writes the files for installing and updating them.
 # 7" (ESP32-S3-Touch-LCD-7B) into <out>/, round 1.8" knob (ESP32-S3-Knob-Touch-LCD-1.8) into <out>/knob18/:
-#   <out>/gridcheck-7b-<v>-bootloader.bin   \
-#   <out>/gridcheck-7b-<v>-partitions.bin    | first install over USB (web flasher
-#   <out>/gridcheck-7b-<v>-otadata.bin       | or esptool), see manifest.json
-#   <out>/gridcheck-7b-<v>-app.bin          /  also the file for updates over Wi-Fi
+#   <out>/victouch-7b-<v>-bootloader.bin   \
+#   <out>/victouch-7b-<v>-partitions.bin    | first install over USB (web flasher
+#   <out>/victouch-7b-<v>-otadata.bin       | or esptool), see manifest.json
+#   <out>/victouch-7b-<v>-app.bin          /  also the file for updates over Wi-Fi
 #   <out>/manifest.json   read by the web flasher (ESP Web Tools)
 #   <out>/ota.json        read by screens looking for updates: {"version","url"}
-# <out> defaults to docs/firmware (../web/firmware inside the GridCheck bridge
-# project); pass another folder as the first argument.
+# <out> defaults to docs/firmware; pass another folder as the first argument.
+# The GitHub Actions workflow runs this on every push to main and publishes docs/ to Pages.
 # The parts are flashed separately (not one merged file) so the saved settings
-# at 0x9000 are left alone when installing over an existing GridCheck.
+# at 0x9000 are left alone when installing over an existing VicTouch.
 #
 # The app is signed with the private key in keys/signing_key.pem (or $SIGNING_KEY).
-# Screens only accept updates signed with the key matching src/signing_pub.h.
+# Screens only accept updates signed with the key matching src/signing_pub.h
+# (the same key pair as GridCheck_Screen, so its private key signs these too).
 # Building your own? Make your own key first:
 #   python3 tools/sign.py newkey keys/signing_key.pem
 #   python3 tools/sign.py header keys/signing_key_pub.pem src/signing_pub.h
 set -e
 cd "$(dirname "$0")/.."
-if [ -d ../web ]; then DEF=../web/firmware; else DEF=docs/firmware; fi
-OUT=${1:-$DEF}
+OUT=${1:-docs/firmware}
 VERSION=$(sed -n 's/.*-DEH_VERSION=\\"\([^\\]*\)\\".*/\1/p' platformio.ini | head -1)
 : "${PLATFORMIO_CORE_DIR:=$HOME/.platformio}"
 KEY=${SIGNING_KEY:-keys/signing_key.pem}
@@ -55,7 +55,7 @@ package() {
   python3 tools/sign.py verify "$TMPH" "$P-app.bin"
   cat > "$DIR/manifest.json" <<JSON
 {
-  "name": "GridCheck for $NAME",
+  "name": "VicTouch for $NAME",
   "version": "$VERSION",
   "new_install_prompt_erase": true,
   "builds": [
@@ -79,6 +79,6 @@ JSON
   ls -l "$DIR"
 }
 
-package waveshare_7b gridcheck-7b "$OUT" "Waveshare ESP32-S3-Touch-LCD-7B"
-package knob18 gridcheck-knob18 "$OUT/knob18" "Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
+package waveshare_7b victouch-7b "$OUT" "Waveshare ESP32-S3-Touch-LCD-7B"
+package knob18 victouch-knob18 "$OUT/knob18" "Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
 rm -f "$TMPH" "$TMPH.h"

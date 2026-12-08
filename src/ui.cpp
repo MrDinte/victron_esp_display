@@ -317,7 +317,7 @@ static void buildNow(lv_obj_t* page) {
   lv_obj_align(invLine, LV_ALIGN_TOP_MID, 0, HUB_Y - RING_D / 2 - 34);
 
   buildNode(page, nSolar, lx, ty, true, C_SOLAR, ICON_SUN, "Solar", P_SOLAR);
-  buildNode(page, nAcIn, lx, by, true, C_ACIN, ICON_PLUG, "Shore", P_AC);
+  buildNode(page, nAcIn, lx, by, true, C_ACIN, ICON_PLUG, "AC", P_AC);
   buildNode(page, nAcLoad, rx, ty, false, C_LOAD, ICON_HOME, "AC loads", P_AC);
   buildNode(page, nDcLoad, rx, by, false, C_DC, ICON_BULB, "DC loads", P_TODAY);
 
@@ -376,7 +376,7 @@ static void updateSetup(const Settings& s) {
                           "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "# (or scan the code).\n"
                           "2.  The settings page opens. If it doesn't, go to #%s 192.168.4.1#\n"
                           "3.  Pick your Wi-Fi, enter your GX device's IP address and Save.\n\n"
-                          "No GX device to hand? Tick #%s Demo# to try it out.",
+                          "No GX device to hand? Tick #%s Show demo data instead# to try it.",
                           ink, ink, ink);
   } else {
     lv_label_set_text(setupTitle, "Almost there");

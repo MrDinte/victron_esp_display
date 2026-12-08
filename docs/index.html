@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install GridCheck</title>
+<title>Install VicTouch</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="pages.css">
 <style>
@@ -18,9 +18,9 @@
 </head>
 <body>
 <main>
-  <div class="brand"><img src="favicon.svg" alt="">GridCheck</div>
-  <h1>Install GridCheck on the screen</h1>
-  <p class="lede">A display for <b>Sigenergy</b> solar and battery systems, for two Waveshare screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your inverter over your own Wi-Fi; no cloud, no account. <span class="ver" id="ver"></span></p>
+  <div class="brand"><img src="favicon.svg" alt="">VicTouch</div>
+  <h1>Install VicTouch on the screen</h1>
+  <p class="lede">A dashboard for <b>Victron</b> systems (campervans, boats, off-grid and home), for two Waveshare screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your GX device (Cerbo GX, Ekrano, Venus GX...) over MQTT on your own Wi-Fi: battery, solar, the AC input (mains, generator or shore), the inverter/charger, loads, tanks and temperatures. No cloud, no VRM account needed. <span class="ver" id="ver"></span></p>
 
   <section class="card">
     <h2>1. Connect the board</h2>
@@ -51,27 +51,37 @@
     </div>
     <ol class="steps" style="margin-top:14px">
       <li>Pick the board in the list that pops up and press <b>Connect</b>. The 7" is often called <b>USB Single Serial</b> or <b>CH343</b>; the round screen <b>USB JTAG/serial debug unit</b>.</li>
-      <li>Choose <b>Install</b>. <b>New screen:</b> tick <b>Erase device</b>. <b>Already running GridCheck:</b> leave it unticked so your Wi-Fi and settings are kept. It takes about a minute.</li>
+      <li>Choose <b>Install</b>. <b>New screen:</b> tick <b>Erase device</b>. <b>Already running VicTouch:</b> leave it unticked so your Wi-Fi and settings are kept. It takes about a minute.</li>
       <li>When it says it's done, press the 7" board's <b>RESET</b> button, or unplug the round screen and plug it in again.</li>
     </ol>
-    <p class="help"><b>Round screen says "Your ESP32 board is not supported"?</b> It reached the board's second chip (a plain ESP32) instead of the ESP32-S3 that runs GridCheck. Close the message, unplug the USB-C cable, turn the plug over (upside down) and plug it in again, then press Install and pick <b>USB JTAG/serial debug unit</b> (not CH340 / USB-SERIAL).</p>
+    <p class="help"><b>Round screen says "Your ESP32 board is not supported"?</b> It reached the board's second chip (a plain ESP32) instead of the ESP32-S3 that runs VicTouch. Close the message, unplug the USB-C cable, turn the plug over (upside down) and plug it in again, then press Install and pick <b>USB JTAG/serial debug unit</b> (not CH340 / USB-SERIAL).</p>
     <p class="help"><b>Board not in the list?</b> Try the other USB-C port or another cable. If it still doesn't show, hold <b>BOOT</b>, tap <b>RESET</b>, let go of <b>BOOT</b>, then press Install again. On older Windows you may need the CH343 USB driver from Waveshare's site.</p>
   </section>
 
   <section class="card">
-    <h2>3. Set it up from your phone</h2>
+    <h2>3. Turn on MQTT on the GX device</h2>
     <ol class="steps">
-      <li>The screen shows <b>Not set up yet</b>. On your phone, join the Wi-Fi called <b>GridCheck-Setup</b>.</li>
-      <li>A setup page opens (if not, go to <b>http://192.168.4.1</b>). Choose your home Wi-Fi, type its password and the inverter's IP address, then Save.</li>
-      <li>The screen restarts and joins your Wi-Fi. Settings are then at the address shown at the bottom of the 7" screen, or on the round screen's last page (turn the knob).</li>
+      <li>On the GX device (its screen, or Remote Console in VRM or a browser): <b>Settings → Integrations → MQTT access</b> → on. Older Venus OS: <b>Settings → Services → MQTT on LAN (plaintext)</b>.</li>
+      <li>Venus OS 3.50 and later: <b>Settings → General → Local network security</b>. Choose <b>Unsecured</b>, or <b>Weak</b> and type the GX password on the VicTouch settings page.</li>
+      <li>Note the GX device's IP address: <b>Settings → Ethernet</b> (or <b>Wi-Fi</b>). Give it a fixed address in your router so it doesn't change.</li>
     </ol>
-    <p class="help">No inverter connection yet? Tick <b>Show demo data instead</b> on the setup page to check the screen works.</p>
   </section>
 
   <section class="card">
-    <h2>4. Updates</h2>
-    <p>The screen updates over Wi-Fi, so you only need USB once (the 7" from version 0.5.0). When a new version is out, the 7" screen's <b>Settings &amp; info</b> page says so: tap <b>Firmware</b>, then tap again to install. On the round screen it's the last page: tap the version, then tap again. Or press <b>Install update</b> on the phone settings page. It never installs on its own.</p>
-    <p class="help">Every update is digitally signed, and the screen refuses anything that isn't signed with GridCheck's key. Set a PIN on the phone settings page so only you can change settings or start an update.</p>
+    <h2>4. Set up the screen from your phone</h2>
+    <ol class="steps">
+      <li>The screen shows <b>Set up VicTouch</b>. On your phone, join the Wi-Fi called <b>VicTouch-Setup</b> (the 7" shows a QR code for it).</li>
+      <li>A setup page opens (if not, go to <b>http://192.168.4.1</b>). Choose the Wi-Fi the GX device is on, type its password and the GX device's IP address, then Save.</li>
+      <li>The screen restarts, joins your Wi-Fi and finds the GX device by itself. Settings are then at the address shown on the 7" screen's <b>Settings &amp; info</b> page, or on the round screen's Settings page (turn the knob).</li>
+    </ol>
+    <p class="help">No GX device to hand? Tick <b>Show demo data instead</b> on the setup page to see the screen working with a made-up camper.</p>
+    <p class="help"><b>Screen says it can't reach the GX device?</b> The round screen's last page and the 7" Settings page show the reason: wrong IP address, MQTT switched off, or the GX wants its password (Local network security). With more than one GX device on the network, enter the right one's <b>Portal ID</b> (Settings → VRM online portal on the GX).</p>
+  </section>
+
+  <section class="card">
+    <h2>5. Updates</h2>
+    <p>The screen updates over Wi-Fi, so you only need USB once. It looks for a new version when it starts and twice a day. When one is out, a red dot appears on the 7" screen's settings button and its <b>Settings &amp; info</b> page says so: tap <b>Firmware</b>, then tap again to install. On the round screen it's on the Settings page: tap the version, then tap again. Or press <b>Install update</b> on the phone settings page. It never installs on its own.</p>
+    <p class="help">Every update is digitally signed, and the screen refuses anything that isn't signed with VicTouch's key. Set a PIN on the phone settings page so only you can change settings or start an update.</p>
   </section>
 </main>
 <script type="module">

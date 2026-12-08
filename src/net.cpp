@@ -115,7 +115,7 @@ static void load() {
   S.tz = getStr(h, "tz", S.tz);
   nvs_get_u8(h, "bright", &S.brightness);
   nvs_get_u8(h, "acname", &S.acName);
-  if (S.acName > 3) S.acName = 0;
+  if (S.acName >= AC_NAME_CHOICES) S.acName = 0;
   nvs_get_u8(h, "lowsoc", &S.lowSoc);
   if (nvs_get_u8(h, "celsius", &u8) == ESP_OK) S.celsius = u8;
   nvs_get_u8(h, "palette", &S.palette);
@@ -355,7 +355,7 @@ static std::string page(const std::string& message, bool good) {
        "The screen only reads; it never changes anything on your system.</p></div>";
 
   h += "<div class=card><h2>System</h2><label for=acname>Call the AC input</label><select id=acname name=acname>";
-  for (int i = 0; i < 4; i++) h += "<option value=" + std::to_string(i) + (s.acName == i ? " selected" : "") + ">" + AC_NAMES[i] + "</option>";
+  for (int i = 0; i < AC_NAME_CHOICES; i++) h += "<option value=" + std::to_string(i) + (s.acName == i ? " selected" : "") + ">" + AC_NAMES[i] + "</option>";
   h += "</select><div class=row><div><label for=lowsoc>Low battery warning (%)</label><input id=lowsoc name=lowsoc inputmode=numeric value='" +
        std::to_string(s.lowSoc) + "'></div><div><label for=units>Temperatures</label><select id=units name=units><option value=c" +
        (s.celsius ? " selected" : "") + ">Celsius</option><option value=f" + (!s.celsius ? " selected" : "") + ">Fahrenheit</option></select></div></div></div>";
@@ -549,7 +549,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
     else if (!mp.empty()) S.mqttPass = mp.substr(0, 63);  // blank keeps the saved password
     S.portalId = portalId.substr(0, 15);
     S.demo = hasField(body, "demo");
-    S.acName = (uint8_t)constrain(strtol(formField(body, "acname").c_str(), nullptr, 10), 0L, 3L);
+    S.acName = (uint8_t)constrain(strtol(formField(body, "acname").c_str(), nullptr, 10), 0L, (long)AC_NAME_CHOICES - 1);
     S.lowSoc = (uint8_t)lowSoc;
     S.celsius = formField(body, "units") != "f";
     const std::string tz = formField(body, "tz");

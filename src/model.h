@@ -97,7 +97,7 @@ void liveSet(const Live& v);
 
 /** Plain words for Victron's charger/system states ("Bulk", "Float", "Inverting"...). */
 const char* stateName(int state);
-/** "Shore", "Grid", "Generator", or "AC in". */
+/** "Shore", "Grid", "Generator", or "AC in" (the GX's own names; the screen says "AC" unless set otherwise). */
 const char* sourceName(int source);
 /** "Fresh water", "Waste water", "Diesel"... */
 const char* fluidName(int fluid);
