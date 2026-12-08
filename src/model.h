@@ -10,6 +10,7 @@
 static constexpr int MAX_MPPT = 4;
 static constexpr int MAX_TANKS = 6;
 static constexpr int MAX_TEMPS = 4;
+static constexpr int MAX_SWITCHES = 6;
 
 /** A solar charger (MPPT) or a PV inverter. */
 struct SolarCharger {
@@ -32,7 +33,17 @@ struct TempSensor {
   char name[24] = "";
   float c = NAN;
   float humidity = NAN;    // % (Ruuvi and similar), NAN when the sensor has none
+  float pressure = NAN;    // hPa (Ruuvi)
   int type = 0;            // 0 battery, 1 fridge, 2 generic, 3 room, 4 outdoor, 5 water heater, 6 freezer
+};
+
+/** Something the screen can switch: a GX relay set to Manual, or a switch output
+ *  (Energy Solutions SmartSwitch, GX IO-Extender) on Venus OS 3.50+. */
+struct Switch {
+  char name[32] = "";
+  char path[72] = "";      // "<service>/<instance>/<path>": written as W/<portal id>/<path> {"value": 0|1}
+  int state = -1;          // 1 on, 0 off, -1 unknown
+  bool momentary = false;  // on only while held
 };
 
 /** Where the inverter/charger's AC input comes from (com.victronenergy.system /Ac/ActiveIn/Source). */
@@ -85,6 +96,10 @@ struct Live {
   Tank tanks[MAX_TANKS];
   int nTemps = 0;
   TempSensor temps[MAX_TEMPS];
+
+  // ---- relays and switches the screen can turn on and off
+  int nSwitches = 0;
+  Switch switches[MAX_SWITCHES];
 
   // ---- warnings: "Low battery", "Inverter overload"...; alarmLevel 1 warning, 2 alarm
   char alarm[64] = "";

@@ -1,5 +1,6 @@
 // The Victron values we follow and how they become the screen's readings (Live).
 // Plain C++ with no ESP-IDF calls, so the PC renderer in sim/ can use it too.
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -121,6 +122,16 @@ const char* const TOPICS[] = {
     "temperature/+/TemperatureType",
     "temperature/+/CustomName",
     "temperature/+/ProductName",
+    "temperature/+/Pressure",
+    // relays (switched only when their function on the GX is Manual) and switch outputs
+    "system/0/Relay/0/State",
+    "system/0/Relay/1/State",
+    "settings/0/Settings/Relay/Function",
+    "settings/0/Settings/Relay/1/Function",
+    "switch/+/SwitchableOutput/+/State",
+    "switch/+/SwitchableOutput/+/Name",
+    "switch/+/SwitchableOutput/+/Settings/CustomName",
+    "switch/+/SwitchableOutput/+/Settings/Type",
     nullptr,
 };
 
@@ -416,6 +427,7 @@ void Store::compose(Live& o) const {
       t.type = std::isnan(ty) ? 2 : (int)ty;
       t.c = c;
       t.humidity = numOf("temperature", ids[i], "Humidity");
+      t.pressure = numOf("temperature", ids[i], "Pressure");
       const char* nm = strOf("temperature", ids[i], "CustomName");
       if (!nm[0]) {
         static const char* const T[] = {"Battery", "Fridge", "Temperature", "Inside", "Outside", "Water heater", "Freezer"};
@@ -423,6 +435,49 @@ void Store::compose(Live& o) const {
       }
       snprintf(t.name, sizeof t.name, "%s", nm);
     }
+  }
+
+  // ---- relays the screen may switch: the GX's own, when set to Manual (function 2)
+  o.nSwitches = 0;
+  for (int r = 0; r < 2; r++) {
+    char k[48];
+    snprintf(k, sizeof k, "system/0/Relay/%d/State", r);
+    const float st = num(k);
+    if (std::isnan(st)) continue;
+    const float fn = num(r == 0 ? "settings/0/Settings/Relay/Function" : "settings/0/Settings/Relay/1/Function");
+    if (!std::isnan(fn) && (int)fn != 2) continue;  // alarm, generator, tank pump...: the GX drives it
+    Switch& w = o.switches[o.nSwitches++];
+    snprintf(w.name, sizeof w.name, "Relay %d", r + 1);
+    snprintf(w.path, sizeof w.path, "%s", k);
+    w.state = st > 0.5f ? 1 : 0;
+  }
+  // ...then switch outputs: "switch/<n>/SwitchableOutput/<x>/State", in a steady order
+  {
+    const int first = o.nSwitches;
+    for (int i = 0; i < used && o.nSwitches < MAX_SWITCHES; i++) {
+      const char* key = e[i].key;
+      const char* so = strncmp(key, "switch/", 7) ? nullptr : strstr(key, "/SwitchableOutput/");
+      const char* end = so ? strchr(so + 18, '/') : nullptr;
+      if (!end || strcmp(end, "/State")) continue;
+      char base[72], k[96];
+      snprintf(base, sizeof base, "%.*s", (int)(end - key), key);
+      snprintf(k, sizeof k, "%s/Settings/Type", base);
+      const float ty = num(k);
+      if (!std::isnan(ty) && ty > 2) continue;  // sliders, colour wheels...: not on this screen
+      Switch& w = o.switches[o.nSwitches++];
+      snprintf(k, sizeof k, "%s/Settings/CustomName", base);
+      const char* nm = str(k);
+      if (!nm[0]) {
+        snprintf(k, sizeof k, "%s/Name", base);
+        nm = str(k);
+      }
+      snprintf(w.name, sizeof w.name, "%s", nm[0] ? nm : "Switch");
+      snprintf(w.path, sizeof w.path, "%s", key);
+      w.state = std::isnan(e[i].num) ? -1 : e[i].num > 0.5f ? 1 : 0;
+      w.momentary = !std::isnan(ty) && (int)ty == 0;
+    }
+    std::sort(o.switches + first, o.switches + o.nSwitches,
+              [](const Switch& a, const Switch& b) { return strcmp(a.path, b.path) < 0; });
   }
 
   // ---- warnings and alarms (1 warning, 2 alarm): the worst one wins
@@ -455,6 +510,8 @@ void Store::compose(Live& o) const {
 }  // namespace victron
 
 // ---- demo mode: a camper with 400 W of solar, shore power in the evening ------------------
+static int demoSwitchState[3] = {0, 1, 0};
+
 void demoFill(Live& out) {
   static float soc = 78, phase = 0;
   phase += 0.02f;
@@ -519,4 +576,22 @@ void demoFill(Live& out) {
   out.temps[1].type = 4, out.temps[1].c = 6.3f, out.temps[1].humidity = 81;
   snprintf(out.temps[2].name, sizeof out.temps[2].name, "Fridge");
   out.temps[2].type = 1, out.temps[2].c = 4.1f, out.temps[2].humidity = NAN;
+  out.temps[0].pressure = 1013;
+  // things to switch
+  static const char* const SW[][2] = {{"Water pump", "switch/1/SwitchableOutput/output_1/State"},
+                                      {"Outside lights", "switch/1/SwitchableOutput/output_2/State"},
+                                      {"Relay 1", "system/0/Relay/0/State"}};
+  out.nSwitches = 3;
+  for (int i = 0; i < 3; i++) {
+    snprintf(out.switches[i].name, sizeof out.switches[i].name, "%s", SW[i][0]);
+    snprintf(out.switches[i].path, sizeof out.switches[i].path, "%s", SW[i][1]);
+    out.switches[i].state = demoSwitchState[i];
+  }
+}
+
+void demoSwitch(const char* path, float value) {
+  static const char* const P[] = {"switch/1/SwitchableOutput/output_1/State", "switch/1/SwitchableOutput/output_2/State",
+                                  "system/0/Relay/0/State"};
+  for (int i = 0; i < 3; i++)
+    if (!strcmp(path, P[i])) demoSwitchState[i] = value > 0.5f ? 1 : 0;
 }

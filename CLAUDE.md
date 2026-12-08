@@ -83,6 +83,22 @@ sim/render_round.sh                     # knob
     uses mobile data in a van.
   - **Works** (owner, 2026-12-08, knob on 0.2.2: "its now working via vrm and different wifi"): the
     screen on a different Wi-Fi from the Cerbo, reading it through VRM.
+- **Switching relays (0.3.0)**: the screen writes `W/<portal id>/<service>/<instance>/<path>` with
+  `{"value": 0|1}` (`victron::write()`). Through VRM the access token needs **Full Control**
+  (Monitor Only can't write). Switchable things (`Live.switches`, `compose()`):
+  - GX relays `system/0/Relay/0|1/State`, only when their function is Manual (2):
+    `settings/0/Settings/Relay/Function` (relay 1) and `settings/0/Settings/Relay/1/Function` (relay 2).
+    Functions: 0 alarm, 1 generator, 2 manual, 3 tank pump, 4 temperature, 5 genset helper, 6
+    opportunity load. If the function isn't published the relay is shown anyway.
+  - Switch outputs (Venus OS 3.50+; Energy Solutions SmartSwitch, GX IO-Extender):
+    `switch/<n>/SwitchableOutput/<x>/State` (RW), `/Name`, `/Settings/CustomName`, `/Settings/Type`
+    (0 momentary = "Hold" button, 1 toggle, 2 dimmable = on/off only; higher types are skipped).
+    `<x>` can be a word (e.g. `output_1`), so these are found by scanning the store.
+  - Not confirmed: whether GX relays also appear as SwitchableOutput on newer Venus OS, and a relay
+    custom-name path (relays show as "Relay 1/2").
+- Bluetooth sensors (Ruuvi etc.) appear as `temperature/<n>` services: `/Temperature`, `/Humidity`,
+  `/Pressure`, `/BatteryVoltage`, `/TemperatureType` (0 battery, 1 fridge, 2 generic, 3 room, 4
+  outdoor, 5 water heater, 6 freezer), `/CustomName`.
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
@@ -144,7 +160,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -165,8 +181,9 @@ Done:
      SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
    - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
    - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
-4. Ideas not done yet: on-screen Wi-Fi picker for the 7" (the knob has it), alarms page, switching the inverter mode from the screen (would need `W/`
-   topics, deliberately read-only for now), local MQTT over TLS (port 8883, for the "Secured"
+4. Ideas not done yet: the 7" versions of the knob's on-screen Wi-Fi picker, Controls page (relays)
+   and Sensors page; alarms page; switching the inverter mode from the screen (`W/` writes exist now
+   for relays, but the inverter is left alone on purpose: a stray tap could turn it off); local MQTT over TLS (port 8883, for the "Secured"
    profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
    to save the van's mobile data.
 
@@ -280,11 +297,27 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   Pills: Colours (cycles), Theme, Dim, Restart. Reset all: hold for 5 s.
 
 ### Knob UI (360×360 round; `ui_round.cpp`)
-- 9 pages: Now, Battery, Solar, AC input, Tanks & temps, Today, Settings, This screen, Connection.
-  The knob turns round and round through them; swiping works too.
-- The edge ring shows SOC on Now and Battery, and solar today against yesterday on Solar.
-- The status line is at y = 282 (hidden on the Tanks, Settings, This screen and Connection pages). Page dots are at y = 314.
-- Now: SOC big, a battery line (charging, or using with time left), then columns for Solar | AC input | Loads.
+- 11 pages (0.3.0): Now, Controls, Battery, Solar, AC input, Tanks, Sensors, Today, Settings, This
+  screen, Connection. The knob turns round and round through them; swiping works too.
+- Owner (2026-12-08): "make it look more like the venusOS with the round graphs", "settings shortcuts
+  etc on page", "see sensor like bluetooth temp etc and control relays if possible".
+- Now (Venus OS "Brief"-style): gauges round the edge that fill from the bottom up. Left (120°-240°):
+  battery SOC outermost, then the first 2 tanks. Right (300°-60°, `LV_ARC_MODE_REVERSE`): solar,
+  AC input, loads, each against the most it has shown since start (`gPeak`, at least 0.4/1.0/0.6 kW).
+  Centre: SOC, battery line (one line, 16 px when long), Solar | AC | Loads values, the 2 tanks' levels
+  in their gauge colours (or solar today). Top: two round shortcut buttons, Controls (power icon)
+  and Settings (cog). The status line moves up to y = 258 on Now (150-170 px wide, between gauges).
+  Fresh water is a lighter blue than the battery (`tankColor()`).
+- Controls: a switch row per relay/switch output (6 max; momentary ones get a "Hold" button). A tap
+  writes at once; the row ignores the GX's state for up to 6 s while waiting for it to follow, then
+  shows a note (VRM: token needs Full Control; local: relay function must be Manual). Below: brightness
+  - / +, Theme, Colours, Change Wi-Fi, All settings. Scrolls by touch.
+- Sensors (like Venus OS's Environment): a round gauge per temperature sensor (4 max; 1 = big, 2 side
+  by side, 3, 2x2): outer arc temperature (-20..50 °C; blue fridge/freezer/cold, amber hot), inner
+  arc humidity when the sensor has it; pressure shown with a single sensor. Tanks moved to their own page.
+- The edge ring shows SOC on Battery, and solar today against yesterday on Solar (hidden elsewhere).
+- The status line is at y = 282 (hidden on Controls, Tanks, Sensors, Settings, This screen and Connection). Page dots are at y = 314.
+- Preview: `SIM_TEMPS=1..4` sensors, `SIM_NOSWITCH=1` (no relays); the sim scenes have 3 switches.
 - Connection rows: Wi-Fi, Address, Internet, GX device (IP:port), MQTT (msgs/min), Data (portal, age),
   plus the last problem text.
 - "Change Wi-Fi" opens the hotspot and shows a QR code for `WIFI:T:nopass;S:VicTouch-Setup;;`.

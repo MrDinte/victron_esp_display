@@ -25,6 +25,10 @@ std::string status();
 bool connected();
 /** Messages received in the last minute (shows the data is flowing). */
 int messagesPerMinute();
+/** Ask the GX to change a value: publishes W/<portal id>/<path> {"value": v}, where path is
+ *  "<service>/<instance>/<D-Bus path>" (e.g. a Switch::path). Through VRM the access token
+ *  needs "Full Control". False when not connected. */
+bool write(const char* path, float value);
 
 // ---- the parts below are plain C++ so the PC test (sim/) can use them --------------
 
@@ -71,3 +75,5 @@ extern const char* const TOPICS[];
 
 /** Simulated system for demo mode: a caravan or boat with solar, shore power, tanks. */
 void demoFill(Live& out);
+/** Demo mode: switch one of the made-up switches. */
+void demoSwitch(const char* path, float value);

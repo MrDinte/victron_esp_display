@@ -22,6 +22,7 @@ static const char* TAG = "victron";
 namespace victron {
 
 static std::mutex lock;
+static std::mutex clientLock;            // write() from the screen vs. the client being replaced
 static Store* store = nullptr;
 static esp_mqtt_client_handle_t client = nullptr;
 static std::atomic<bool> up{false};      // connected to the broker
@@ -66,6 +67,23 @@ static void setError(const char* e) {
 static std::string portalNow() {
   std::lock_guard<std::mutex> g(lock);
   return portal;
+}
+
+bool write(const char* path, float value) {
+  if (net::settings().demo) {
+    demoSwitch(path, value);
+    return true;
+  }
+  const std::string p = portalNow();
+  if (p.empty() || !up) return false;
+  char body[40];
+  if (value == (float)(int)value) snprintf(body, sizeof body, "{\"value\": %d}", (int)value);
+  else snprintf(body, sizeof body, "{\"value\": %g}", (double)value);
+  const std::string t = "W/" + p + "/" + path;
+  std::lock_guard<std::mutex> g(clientLock);
+  if (!client) return false;
+  ESP_LOGI(TAG, "%s %s", t.c_str(), body);
+  return esp_mqtt_client_publish(client, t.c_str(), body, 0, 0, 0) >= 0;
 }
 
 static void keepalive(bool full) {
@@ -190,6 +208,7 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
 
 static void stopClient() {
   if (!client) return;
+  std::lock_guard<std::mutex> g(clientLock);
   esp_mqtt_client_stop(client);
   esp_mqtt_client_destroy(client);
   client = nullptr;
