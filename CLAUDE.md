@@ -125,8 +125,11 @@ sim/render_round.sh                     # knob
 ## Status (session 2, 2026-12-08)
 
 **Both firmwares build** (7": 41% flash, 15% RAM; knob: 39% flash) with no warnings in our
-code. Not yet run on real hardware or against a real GX device: everything is checked in
-the PC preview only. GitHub Actions builds both on every push.
+code. GitHub Actions builds both on every push.
+
+**First hardware test (2026-12-08):** the owner installed 0.1.0 on the **round knob screen**
+and it works with their Cerbo GX over local MQTT on the same Wi-Fi. The 7" isn't in use yet.
+The VRM connection (0.2.0) is not tested yet.
 
 Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
@@ -153,8 +156,10 @@ Done:
      SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
    - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
    - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
-4. Ideas not done yet: a VRM/remote option, alarms page, switching the inverter mode from the
-   screen (would need `W/` topics, deliberately read-only for now), MQTT over TLS (port 8883).
+4. Ideas not done yet: alarms page, switching the inverter mode from the screen (would need `W/`
+   topics, deliberately read-only for now), local MQTT over TLS (port 8883, for the "Secured"
+   profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
+   to save the van's mobile data.
 
 ## What the owner has to do (tell them when the build works)
 
