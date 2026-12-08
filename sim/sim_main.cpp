@@ -89,6 +89,7 @@ namespace victron {
 std::string status() { return std::getenv("SIM_GXERR") ? std::getenv("SIM_GXERR") : "connected"; }
 bool connected() { return !std::getenv("SIM_GXERR"); }
 int messagesPerMinute() { return 412; }
+bool write(const char*, float) { return true; }
 }  // namespace victron
 
 namespace board {
@@ -190,6 +191,25 @@ static void camper(Live& l) {
   l.temps[1].c = 14.1f, l.temps[1].humidity = NAN, l.temps[1].type = 4;
   name(l.temps[2].name, sizeof l.temps[2].name, "Fridge");
   l.temps[2].c = 3.6f, l.temps[2].humidity = NAN, l.temps[2].type = 1;
+  l.temps[0].pressure = 1012;
+  // SIM_TEMPS=<n> for 1..4 sensors (Ruuvi-style, with humidity)
+  if (getenv("SIM_TEMPS")) {
+    l.nTemps = atoi(getenv("SIM_TEMPS"));
+    if (l.nTemps > 3) {
+      name(l.temps[3].name, sizeof l.temps[3].name, "Bedroom");
+      l.temps[3].c = 19.8f, l.temps[3].humidity = 55, l.temps[3].type = 3;
+    }
+  }
+  l.nSwitches = 3;
+  const char* const SW[][2] = {{"Water pump", "switch/1/SwitchableOutput/output_1/State"},
+                               {"Outside lights", "switch/1/SwitchableOutput/output_2/State"},
+                               {"Relay 1", "system/0/Relay/0/State"}};
+  for (int i = 0; i < 3; i++) {
+    name(l.switches[i].name, sizeof l.switches[i].name, SW[i][0]);
+    name(l.switches[i].path, sizeof l.switches[i].path, SW[i][1]);
+    l.switches[i].state = i == 1;
+  }
+  if (getenv("SIM_NOSWITCH")) l.nSwitches = 0;
 }
 
 int main(int argc, char** argv) {
@@ -269,7 +289,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
 #ifdef GC_KNOB18
-    const char* pages[] = {"now", "battery", "solar", "ac", "tanks", "today", "settings", "screen", "connection"};
+    const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
 #else
     const char* pages[] = {"now", "battery", "solar", "ac", "tanks", "today", "history", "info"};
 #endif

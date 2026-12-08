@@ -1,7 +1,9 @@
 // The round 360x360 layout for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8.
-// Pages: Now, Battery, Solar, AC input (shore / grid / generator), Tanks & temperatures,
-// Today, Settings, This screen and Connection. Turn the knob (or swipe) to change page;
-// the edge ring shows the battery charge (solar against yesterday on the Solar page).
+// Pages: Now (Venus OS "Brief"-style gauges), Controls (relays, switches, screen shortcuts),
+// Battery, Solar, AC input (shore / grid / generator), Tanks, Sensors (temperature and
+// humidity, Bluetooth ones too), Today, Settings, This screen and Connection. Turn the knob
+// (or swipe) to change page; the edge ring shows the battery charge on the Battery page and
+// solar against yesterday on the Solar page.
 #include <cstdarg>
 #include <ctime>
 #include <string>
@@ -20,7 +22,7 @@ namespace ui {
 
 static constexpr int S = board::SCREEN_W;  // 360
 static constexpr int C = S / 2;            // centre
-enum { P_NOW, P_BATT, P_SOLAR, P_AC, P_TANKS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
+enum { P_NOW, P_CTRL, P_BATT, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
 
 static const char* DASH = "-";                 // built-in fonts
 static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* fonts
@@ -28,7 +30,21 @@ static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* 
 static lv_obj_t *tiles, *ring, *statusDot, *statusLbl, *dots[PAGES];
 static int page = 0;
 // Now
-static lv_obj_t *nBody, *nSetup, *nSoc, *nBattLine, *nSolar, *nSolarSub, *nAcLbl, *nAc, *nAcSub, *nLoad, *nLoadSub;
+static lv_obj_t *nBody, *nSetup, *nSoc, *nBattLine, *nSolar, *nAcLbl, *nAc, *nLoad, *nTanksLbl;
+// Now: gauges round the edge, filling from the bottom up. Left: battery, then up to 2 tanks.
+// Right: solar, AC input, loads, each against the most it has shown since the screen started.
+static constexpr int G_N = 3, G_R0 = 172, G_STEP = 15, G_W = 10;
+static lv_obj_t *gLeft[G_N], *gRight[G_N];
+static float gPeak[G_N] = {0.4f, 1.0f, 0.6f};  // kW, the least each gauge goes up to
+// Controls: relays and switches, then screen shortcuts
+static lv_obj_t *qRow[MAX_SWITCHES], *qName[MAX_SWITCHES], *qSw[MAX_SWITCHES], *qHold[MAX_SWITCHES];
+static lv_obj_t *qNone, *qNote, *qBright, *qTheme, *qPal;
+static char qPath[MAX_SWITCHES][72];
+static int qWant[MAX_SWITCHES];
+static uint32_t qAt[MAX_SWITCHES];  // when the screen asked the GX to switch it (0 = not waiting)
+// Sensors: a round gauge per sensor (temperature outside, humidity inside)
+static lv_obj_t *eBox[MAX_TEMPS], *eTArc[MAX_TEMPS], *eHArc[MAX_TEMPS], *eName[MAX_TEMPS], *eVal[MAX_TEMPS], *eHum[MAX_TEMPS], *eNone;
+static int eLayout = -1;
 // Battery
 static lv_obj_t *bBody, *bCap, *bFill, *bPct, *bState, *bEta, *bVA;
 // Solar
@@ -36,9 +52,8 @@ static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sInfo;
 // AC input
 static lv_obj_t *aTitle, *aPow, *aPowUnit, *aLine, *aLimit, *aInv, *aLoads;
 // Tanks & temperatures
-static constexpr int R_TANKS = 4, R_TEMPS = 4;
-static lv_obj_t *kTank[R_TANKS], *kTankName[R_TANKS], *kTankPct[R_TANKS], *kTankFill[R_TANKS];
-static lv_obj_t *kTemp[R_TEMPS], *kTempName[R_TEMPS], *kTempVal[R_TEMPS], *kNone;
+static constexpr int R_TANKS = 5;
+static lv_obj_t *kTank[R_TANKS], *kTankName[R_TANKS], *kTankPct[R_TANKS], *kTankFill[R_TANKS], *kNone;
 // Today
 static lv_obj_t *tSolar, *tAcIn, *tAcInName, *tUsed, *tChg, *tDis;
 // Settings
@@ -57,6 +72,21 @@ static void openWifiPicker();
 static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 
 // ---- helpers -------------------------------------------------------------------
+static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+
+static void goPage(int p) {
+  page = p;
+  lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
+}
+
+/** Fresh water blue, waste grey, fuel and gas amber; warning colour when nearly empty (waste: nearly full). */
+static lv_color_t tankColor(const Tank& t) {
+  const bool waste = t.fluid == 2 || t.fluid == 5;
+  const bool warn = !std::isnan(t.level) && (waste ? t.level >= 80 : t.level <= 15);
+  // fresh water: a lighter blue than the battery's
+  return warn ? C_WARN : waste ? C_MUTED : t.fluid == 1 ? lv_color_mix(lv_color_white(), C_ACCENT, 110) : C_SOLAR;
+}
+
 static lv_obj_t* centred(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, int y, const char* text = "") {
   lv_obj_t* l = label(parent, font, color, text);
   lv_obj_set_width(l, 260);
@@ -132,32 +162,74 @@ static void setKwh(lv_obj_t* l, float v) {
 }
 
 // ---- pages ----------------------------------------------------------------------
+/** One gauge of the Now page: i = 0 outermost. Left ones fill up the left side, right ones the right. */
+static lv_obj_t* gauge(lv_obj_t* parent, int i, bool right) {
+  const int r = G_R0 - i * G_STEP;
+  lv_obj_t* a = lv_arc_create(parent);
+  lv_obj_set_size(a, 2 * r, 2 * r);
+  lv_obj_align(a, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_set_style_pad_all(a, 0, 0);
+  if (right) {
+    lv_arc_set_bg_angles(a, 300, 60);
+    lv_arc_set_mode(a, LV_ARC_MODE_REVERSE);  // from the bottom up
+  } else {
+    lv_arc_set_bg_angles(a, 120, 240);
+  }
+  lv_arc_set_range(a, 0, 100);
+  lv_arc_set_value(a, 0);
+  lv_obj_remove_style(a, nullptr, LV_PART_KNOB);
+  lv_obj_clear_flag(a, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_width(a, G_W, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(a, G_W, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(a, C_FAINT, LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(a, LV_OPA_60, LV_PART_MAIN);
+  return a;
+}
+
 static void roundNow(lv_obj_t* t) {
   nBody = plain(t);
   lv_obj_set_size(nBody, S, S);
-  centred(nBody, &lv_font_montserrat_16, C_MUTED, 40, "Battery");
-  nSoc = bigValue(nBody, &eh_num_76, C_BATT, "%", 58);
-  nBattLine = centred(nBody, &lv_font_montserrat_18, C_BATT, 142);
-  lv_obj_set_width(nBattLine, 280);
+  for (int i = 0; i < G_N; i++) {
+    gLeft[i] = gauge(nBody, i, false);
+    gRight[i] = gauge(nBody, i, true);
+  }
+  // shortcuts at the top: Controls and Settings
+  auto shortcut = [](int dx, const char* sym, lv_event_cb_t cb) {
+    lv_obj_t* b = lv_btn_create(nBody);
+    lv_obj_set_size(b, 46, 46);
+    lv_obj_align(b, LV_ALIGN_TOP_MID, dx, 12);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t* l = label(b, &lv_font_montserrat_20, C_MUTED, sym);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  };
+  shortcut(-29, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
+  shortcut(29, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  nSoc = bigValue(nBody, &eh_num_76, C_BATT, "%", 66);
+  nBattLine = centred(nBody, &lv_font_montserrat_18, C_BATT, 148);
+  lv_obj_set_size(nBattLine, 250, 22);  // one line
   lv_label_set_long_mode(nBattLine, LV_LABEL_LONG_DOT);
-  // three columns: Solar | AC input | Loads
-  auto col = [&](int cx, const char* name, lv_color_t color, lv_obj_t** lbl, lv_obj_t** val, lv_obj_t** sub) {
+  // three values: Solar | AC input | Loads, coloured like their gauges
+  auto col = [&](int cx, const char* name, lv_color_t color, lv_obj_t** lbl, lv_obj_t** val) {
     lv_obj_t* c = plain(nBody);
-    lv_obj_set_size(c, 100, 84);
-    lv_obj_set_pos(c, cx - 50, 180);
+    lv_obj_set_size(c, 78, 46);
+    lv_obj_set_pos(c, cx - 39, 176);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* l = label(c, &lv_font_montserrat_14, C_MUTED, name);
     if (lbl) *lbl = l;
-    *val = label(c, &lv_font_montserrat_22, color, DASH);
-    *sub = label(c, &lv_font_montserrat_14, C_MUTED, "");
-    lv_obj_set_width(*sub, 100);
-    lv_obj_set_style_text_align(*sub, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(*sub, LV_LABEL_LONG_DOT);
+    *val = label(c, &lv_font_montserrat_20, color, DASH);
   };
-  col(C - 104, "Solar", C_SOLAR, nullptr, &nSolar, &nSolarSub);
-  col(C, "AC", C_ACIN, &nAcLbl, &nAc, &nAcSub);
-  col(C + 104, "Loads", C_LOAD, nullptr, &nLoad, &nLoadSub);
+  col(C - 76, "Solar", C_SOLAR, nullptr, &nSolar);
+  col(C, "AC", C_ACIN, &nAcLbl, &nAc);
+  col(C + 76, "Loads", C_LOAD, nullptr, &nLoad);
+  // tank levels (or solar today), one line
+  nTanksLbl = centred(nBody, &lv_font_montserrat_16, C_MUTED, 230);
+  lv_obj_set_size(nTanksLbl, 226, 20);  // one line
+  lv_label_set_long_mode(nTanksLbl, LV_LABEL_LONG_DOT);
 
   // before set-up, or when Wi-Fi can't be joined: how to reach the phone page
   nSetup = centred(t, &lv_font_montserrat_20, C_INK, 92, "");
@@ -221,7 +293,7 @@ static void roundAc(lv_obj_t* t) {
 }
 
 static void roundTanks(lv_obj_t* t) {
-  centred(t, &lv_font_montserrat_16, C_MUTED, 30, "Tanks & temperatures");
+  centred(t, &lv_font_montserrat_20, C_INK, 22, "Tanks");
   for (int i = 0; i < R_TANKS; i++) {
     kTank[i] = plain(t);
     lv_obj_set_size(kTank[i], 224, 42);
@@ -242,17 +314,79 @@ static void roundTanks(lv_obj_t* t) {
     lv_obj_set_size(kTankFill[i], 0, LV_PCT(100));
     lv_obj_set_style_bg_opa(kTankFill[i], LV_OPA_COVER, 0);
   }
-  for (int i = 0; i < R_TEMPS; i++) {
-    kTemp[i] = plain(t);
-    lv_obj_set_size(kTemp[i], 224, 32);
-    kTempName[i] = label(kTemp[i], &lv_font_montserrat_16, C_MUTED, "");
-    lv_obj_set_width(kTempName[i], 160);
-    lv_label_set_long_mode(kTempName[i], LV_LABEL_LONG_DOT);
-    lv_obj_align(kTempName[i], LV_ALIGN_LEFT_MID, 0, 0);
-    kTempVal[i] = label(kTemp[i], &lv_font_montserrat_20, C_INK, DASH);
-    lv_obj_align(kTempVal[i], LV_ALIGN_RIGHT_MID, 0, 0);
+  kNone = centred(t, &lv_font_montserrat_16, C_MUTED, 140, "No tank sensors\non the GX device");
+}
+
+// ---- Sensors: temperature (outer ring) and humidity (inner ring), like Venus OS's Environment ----
+static void roundSensors(lv_obj_t* t) {
+  centred(t, &lv_font_montserrat_20, C_INK, 22, "Sensors");
+  for (int i = 0; i < MAX_TEMPS; i++) {
+    lv_obj_t* b = eBox[i] = plain(t);
+    for (lv_obj_t** a : {&eTArc[i], &eHArc[i]}) {
+      *a = lv_arc_create(b);
+      lv_obj_set_style_pad_all(*a, 0, 0);
+      lv_arc_set_bg_angles(*a, 135, 45);
+      lv_obj_remove_style(*a, nullptr, LV_PART_KNOB);
+      lv_obj_clear_flag(*a, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_style_arc_color(*a, C_TILE, LV_PART_MAIN);
+    }
+    lv_arc_set_range(eTArc[i], -20, 50);
+    lv_arc_set_range(eHArc[i], 0, 100);
+    lv_obj_set_style_arc_color(eHArc[i], C_ACCENT, LV_PART_INDICATOR);
+    lv_obj_t* col = plain(b);
+    lv_obj_set_size(col, LV_PCT(62), LV_SIZE_CONTENT);
+    lv_obj_center(col);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    eName[i] = label(col, &lv_font_montserrat_14, C_MUTED, "");
+    lv_obj_set_width(eName[i], LV_PCT(100));
+    lv_obj_set_style_text_align(eName[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(eName[i], LV_LABEL_LONG_DOT);
+    eVal[i] = label(col, &lv_font_montserrat_22, C_INK, DASH);
+    eHum[i] = label(col, &lv_font_montserrat_14, C_ACCENT, "");
+    lv_obj_set_width(eHum[i], LV_PCT(100));
+    lv_obj_set_style_text_align(eHum[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(eHum[i], LV_LABEL_LONG_DOT);
   }
-  kNone = centred(t, &lv_font_montserrat_16, C_MUTED, 140, "No tank or temperature\nsensors on the GX device");
+  eNone = centred(t, &lv_font_montserrat_16, C_MUTED, 140, "No temperature sensors\non the GX device.\nBluetooth ones (Ruuvi...)\nshow here once the GX\nhas found them.");
+  eLayout = -1;
+}
+
+/** Size and place the gauges for n sensors. */
+static void layoutSensors(int n) {
+  if (n == eLayout) return;
+  eLayout = n;
+  struct L { int d; int pos[MAX_TEMPS][2]; };
+  static const L LAYOUT[MAX_TEMPS + 1] = {
+      {0, {}},
+      {196, {{C, 186}}},
+      {138, {{108, 178}, {252, 178}}},
+      {124, {{116, 128}, {244, 128}, {C, 244}}},
+      {118, {{118, 122}, {242, 122}, {118, 244}, {242, 244}}},
+  };
+  const L& lay = LAYOUT[n];
+  const int w1 = lay.d >= 180 ? 14 : 10, w2 = w1 - 3;
+  const lv_font_t* nameF = lay.d >= 180 ? &lv_font_montserrat_18 : lay.d >= 130 ? &lv_font_montserrat_16 : &lv_font_montserrat_14;
+  const lv_font_t* valF = lay.d >= 180 ? &lv_font_montserrat_40 : lay.d >= 130 ? &lv_font_montserrat_28 : &lv_font_montserrat_22;
+  for (int i = 0; i < MAX_TEMPS; i++) {
+    show(eBox[i], i < n);
+    if (i >= n) continue;
+    lv_obj_set_size(eBox[i], lay.d, lay.d);
+    lv_obj_set_pos(eBox[i], lay.pos[i][0] - lay.d / 2, lay.pos[i][1] - lay.d / 2);
+    lv_obj_set_size(eTArc[i], lay.d, lay.d);
+    lv_obj_center(eTArc[i]);
+    const int dh = lay.d - 2 * (w1 + 5);
+    lv_obj_set_size(eHArc[i], dh, dh);
+    lv_obj_center(eHArc[i]);
+    lv_obj_set_style_arc_width(eTArc[i], w1, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(eTArc[i], w1, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(eHArc[i], w2, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(eHArc[i], w2, LV_PART_INDICATOR);
+    lv_obj_set_style_text_font(eName[i], nameF, 0);
+    lv_obj_set_height(eName[i], nameF->line_height);  // one line, dots when too long
+    lv_obj_set_style_text_font(eVal[i], valF, 0);
+    lv_obj_set_style_text_font(eHum[i], nameF, 0);
+  }
 }
 
 static void roundToday(lv_obj_t* t) {
@@ -320,6 +454,150 @@ static void roundSettings(lv_obj_t* t) {
   lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_color(b, C_FAINT, 0);
   lv_obj_set_style_border_width(b, 1, 0);
+}
+
+// ---- Controls: relays and switches on the GX, then shortcuts for this screen ---------------
+static void brightnessStep(int d);
+
+static void switchTap(lv_event_t* e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  lv_obj_t* sw = lv_event_get_target(e);
+  const bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+  if (victron::write(qPath[i], on ? 1 : 0)) {
+    qWant[i] = on ? 1 : 0;
+    qAt[i] = lv_tick_get() | 1;
+    lv_label_set_text(qNote, "");
+  } else {
+    on ? lv_obj_clear_state(sw, LV_STATE_CHECKED) : lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_label_set_text(qNote, "Not connected to the GX device");
+  }
+}
+
+static void holdEvent(lv_event_t* e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) {
+    lv_label_set_text(qNote, victron::write(qPath[i], 1) ? "" : "Not connected to the GX device");
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    victron::write(qPath[i], 0);
+  }
+}
+
+static lv_obj_t* ctlPill(lv_obj_t* parent, lv_event_cb_t cb) {
+  lv_obj_t* b = lv_btn_create(parent);
+  lv_obj_set_size(b, 250, 46);
+  lv_obj_set_style_bg_color(b, C_TILE, 0);
+  lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_radius(b, 23, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_t* l = label(b, &lv_font_montserrat_18, C_INK, "");
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  return l;
+}
+
+static void roundControls(lv_obj_t* t) {
+  centred(t, &lv_font_montserrat_20, C_INK, 22, "Controls");
+  lv_obj_t* list = plain(t);
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_size(list, 262, 252);
+  lv_obj_align(list, LV_ALIGN_TOP_MID, 0, 54);
+  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(list, 8, 0);
+  lv_obj_set_style_pad_bottom(list, 40, 0);
+  for (int i = 0; i < MAX_SWITCHES; i++) {
+    lv_obj_t* r = qRow[i] = plain(list);
+    lv_obj_set_size(r, 250, 54);
+    lv_obj_set_style_radius(r, 16, 0);
+    lv_obj_set_style_bg_color(r, C_TILE, 0);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    qName[i] = label(r, &lv_font_montserrat_20, C_INK, "");
+    lv_obj_set_width(qName[i], 150);
+    lv_label_set_long_mode(qName[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(qName[i], LV_ALIGN_LEFT_MID, 14, 0);
+    lv_obj_t* sw = qSw[i] = lv_switch_create(r);
+    lv_obj_set_size(sw, 64, 34);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_set_style_bg_color(sw, C_FAINT, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sw, C_GOOD, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, lv_color_white(), LV_PART_KNOB);
+    lv_obj_add_event_cb(sw, switchTap, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)i);
+    lv_obj_t* h = qHold[i] = lv_btn_create(r);
+    lv_obj_set_size(h, 76, 36);
+    lv_obj_align(h, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_style_radius(h, 18, 0);
+    lv_obj_set_style_shadow_width(h, 0, 0);
+    lv_obj_set_style_bg_color(h, C_FAINT, 0);
+    lv_obj_set_style_bg_color(h, C_GOOD, LV_STATE_PRESSED);
+    lv_obj_t* hl = label(h, &lv_font_montserrat_16, C_INK, "Hold");
+    lv_obj_center(hl);
+    lv_obj_add_event_cb(h, holdEvent, LV_EVENT_ALL, (void*)(intptr_t)i);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+  }
+  qNone = label(list, &lv_font_montserrat_16, C_MUTED, "Nothing to switch yet.\nOn the GX, set a relay's\nfunction to Manual.");
+  lv_obj_set_width(qNone, 240);
+  lv_obj_set_style_text_align(qNone, LV_TEXT_ALIGN_CENTER, 0);
+  qNote = label(list, &lv_font_montserrat_14, C_WARN, "");
+  lv_obj_set_width(qNote, 240);
+  lv_obj_set_style_text_align(qNote, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(qNote, LV_LABEL_LONG_WRAP);
+  // shortcuts for this screen
+  lv_obj_t* br = plain(list);
+  lv_obj_set_size(br, 250, 46);
+  auto step = [&](const char* sym, lv_align_t al, lv_event_cb_t cb) {
+    lv_obj_t* b = lv_btn_create(br);
+    lv_obj_set_size(b, 56, 46);
+    lv_obj_align(b, al, 0, 0);
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(b, 23, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t* l = label(b, &lv_font_montserrat_22, C_INK, sym);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  };
+  step(LV_SYMBOL_MINUS, LV_ALIGN_LEFT_MID, [](lv_event_t*) { brightnessStep(-1); });
+  step(LV_SYMBOL_PLUS, LV_ALIGN_RIGHT_MID, [](lv_event_t*) { brightnessStep(+1); });
+  qBright = label(br, &lv_font_montserrat_18, C_INK, "");
+  lv_obj_align(qBright, LV_ALIGN_CENTER, 0, 0);
+  qTheme = ctlPill(list, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
+  qPal = ctlPill(list, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
+  lv_label_set_text(ctlPill(list, [](lv_event_t*) { openWifiPicker(); }), LV_SYMBOL_WIFI "  Change Wi-Fi");
+  lv_label_set_text(ctlPill(list, [](lv_event_t*) { goPage(P_SET); }), LV_SYMBOL_SETTINGS "  All settings");
+}
+
+static void updateControls(const Live& l, const Settings& s, bool ok) {
+  const int n = ok ? l.nSwitches : 0;
+  for (int i = 0; i < MAX_SWITCHES; i++) {
+    show(qRow[i], i < n);
+    if (i >= n) continue;
+    const Switch& w = l.switches[i];
+    if (strcmp(qPath[i], w.path)) {  // a different switch in this row now
+      snprintf(qPath[i], sizeof qPath[i], "%s", w.path);
+      qAt[i] = 0;
+    }
+    lv_label_set_text(qName[i], w.name);
+    show(qSw[i], !w.momentary);
+    show(qHold[i], w.momentary);
+    if (qAt[i]) {
+      if (w.state == qWant[i]) {
+        qAt[i] = 0;  // done
+      } else if (lv_tick_elaps(qAt[i]) > 6000) {
+        qAt[i] = 0;
+        lv_label_set_text(qNote, s.link == LINK_VRM ? "The GX didn't switch it. Through VRM the access token needs Full Control."
+                                                    : "The GX didn't switch it. Is the relay's function set to Manual?");
+      }
+    }
+    if (!qAt[i]) w.state == 1 ? lv_obj_add_state(qSw[i], LV_STATE_CHECKED) : lv_obj_clear_state(qSw[i], LV_STATE_CHECKED);
+  }
+  show(qNone, n == 0);
+  show(qNote, lv_label_get_text(qNote)[0] != 0);
+  lv_label_set_text_fmt(qBright, "Brightness %d%%", s.brightness);
+  lv_label_set_text_fmt(qTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
+  lv_label_set_text_fmt(qPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
 }
 
 // ---- This screen: its own battery, brightness, dimming, Wi-Fi signal ----------------
@@ -555,8 +833,6 @@ static const char* KB_SYM[] = {"(", ")", "[", "]", "{", "}", "~", "\n", "<", ">"
 static const char** KB_MAPS[4] = {KB_LOWER, KB_UPPER, KB_NUM, KB_SYM};
 static const int MODE_A[4] = {1, 0, 0, 0}, MODE_B[4] = {2, 2, 3, 2};  // page each mode key goes to
 static lv_btnmatrix_ctrl_t kbCtrl[K_COUNT];
-
-static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
 static lv_obj_t* fullBox(lv_obj_t* scr) {
   lv_obj_t* b = plain(scr);
@@ -894,10 +1170,12 @@ void create() {
   }
   lv_obj_add_event_cb(tiles, onScroll, LV_EVENT_VALUE_CHANGED, nullptr);
   roundNow(t[P_NOW]);
+  roundControls(t[P_CTRL]);
   roundBattery(t[P_BATT]);
   roundSolar(t[P_SOLAR]);
   roundAc(t[P_AC]);
   roundTanks(t[P_TANKS]);
+  roundSensors(t[P_SENS]);
   roundToday(t[P_TODAY]);
   roundSettings(t[P_SET]);
   roundScreen(t[P_SCREEN]);
@@ -975,10 +1253,31 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(nBody, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(nAcLbl, acInName(l, s));
+
+  // gauges: battery and tanks on the left, solar / AC input / loads on the right
+  lv_arc_set_value(gLeft[0], ok && !std::isnan(l.soc) ? (int)lroundf(constrain(l.soc, 0.0f, 100.0f)) : 0);
+  lv_obj_set_style_arc_color(gLeft[0], low ? C_WARN : C_BATT, LV_PART_INDICATOR);
+  for (int i = 1; i < G_N; i++) {
+    const bool has = ok && i - 1 < l.nTanks;
+    show(gLeft[i], has);
+    if (!has) continue;
+    const Tank& tk = l.tanks[i - 1];
+    lv_arc_set_value(gLeft[i], std::isnan(tk.level) ? 0 : (int)lroundf(constrain(tk.level, 0.0f, 100.0f)));
+    lv_obj_set_style_arc_color(gLeft[i], tankColor(tk), LV_PART_INDICATOR);
+  }
+  const float pw[G_N] = {l.solar, l.acConnected ? fabsf(l.acIn) : 0.0f, l.house};
+  const lv_color_t pc[G_N] = {C_SOLAR, C_ACIN, C_LOAD};
+  for (int i = 0; i < G_N; i++) {
+    const float v = ok && !std::isnan(pw[i]) ? fmaxf(0, pw[i]) : 0;
+    if (v > gPeak[i]) gPeak[i] = v;
+    lv_arc_set_value(gRight[i], (int)lroundf(100 * v / gPeak[i]));
+    lv_obj_set_style_arc_color(gRight[i], pc[i], LV_PART_INDICATOR);
+  }
+
   if (!ok) {
     lv_label_set_text(nSoc, BIG_DASH);
     for (lv_obj_t* o : {nSolar, nAc, nLoad}) lv_label_set_text(o, DASH);
-    for (lv_obj_t* o : {nBattLine, nSolarSub, nAcSub, nLoadSub}) lv_label_set_text(o, "");
+    for (lv_obj_t* o : {nBattLine, nTanksLbl}) lv_label_set_text(o, "");
     return;
   }
   if (!std::isnan(l.soc)) lv_label_set_text_fmt(nSoc, "%d", (int)lroundf(l.soc));
@@ -991,21 +1290,32 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   else if (l.battery < -IDLE_KW) lv_label_set_text_fmt(nBattLine, "Using %s", b);
   else lv_label_set_text(nBattLine, "Idle");
   lv_obj_set_style_text_color(nBattLine, low ? C_WARN : C_BATT, 0);
+  lv_obj_set_style_text_font(nBattLine, strlen(lv_label_get_text(nBattLine)) > 22 ? &lv_font_montserrat_16 : &lv_font_montserrat_18, 0);
 
   lv_label_set_text(nSolar, power(b, sizeof b, l.solar));
-  if (!std::isnan(l.solarToday)) lv_label_set_text_fmt(nSolarSub, "%.1f kWh", l.solarToday);
-  else lv_label_set_text(nSolarSub, "");
   lv_label_set_text(nAc, l.acConnected ? power(b, sizeof b, fabsf(l.acIn)) : DASH);
-  lv_label_set_text(nAcSub, l.acConnected ? "connected" : "no power");
   lv_obj_set_style_text_color(nAc, l.acConnected ? C_ACIN : C_MUTED, 0);
   lv_label_set_text(nLoad, power(b, sizeof b, l.house));
-  if (!std::isnan(l.dcLoad) && !std::isnan(l.acLoad)) {
-    char d[16];
-    fmtPowerUnit(d, sizeof d, l.dcLoad);
-    lv_label_set_text_fmt(nLoadSub, "DC %s", d);
-  } else {
-    lv_label_set_text(nLoadSub, "");
+
+  // the gauges' tank levels in their colours (the first word of each name), or solar today
+  std::string line;
+  for (int i = 0; i < l.nTanks && i < G_N - 1; i++) {
+    const Tank& tk = l.tanks[i];
+    std::string nm = tk.name;
+    if (nm.find(' ') != std::string::npos) nm.resize(nm.find(' '));
+    char one[64];
+    if (std::isnan(tk.level)) snprintf(one, sizeof one, "#%s %s# -", hx(tankColor(tk)), nm.c_str());
+    else snprintf(one, sizeof one, "#%s %s# %.0f%%", hx(tankColor(tk)), nm.c_str(), tk.level);
+    if (!line.empty()) line += "  ";
+    line += one;
   }
+  if (line.empty() && !std::isnan(l.solarToday)) {
+    char one[48];
+    snprintf(one, sizeof one, "Solar today %.1f kWh", l.solarToday);
+    line = one;
+  }
+  lv_label_set_recolor(nTanksLbl, true);
+  lv_label_set_text(nTanksLbl, line.c_str());
 }
 
 static void updateBatteryPage(const Live& l, bool haveSoc, bool low) {
@@ -1088,26 +1398,19 @@ static void updateAcPage(const Live& l, const Settings& s, bool ok) {
   lv_label_set_text(aLoads, power(b, sizeof b, l.acLoad));
 }
 
-static void updateTanksPage(const Live& l, const Settings& s, bool ok) {
+static void updateTanksPage(const Live& l, bool ok) {
   const int nt = ok ? std::min(l.nTanks, R_TANKS) : 0;
-  // as many temperatures as still fit (the page shows about five rows)
-  const int nm = ok ? std::min(l.nTemps, std::min(R_TEMPS, nt >= 4 ? 1 : nt == 3 ? 2 : 4)) : 0;
-  int y = nt + nm >= 5 ? 56 : 64;
+  int y = nt >= 5 ? 54 : nt == 4 ? 66 : 80;
   for (int i = 0; i < R_TANKS; i++) {
-    if (i >= nt) {
-      lv_obj_add_flag(kTank[i], LV_OBJ_FLAG_HIDDEN);
-      continue;
-    }
+    show(kTank[i], i < nt);
+    if (i >= nt) continue;
     const Tank& t = l.tanks[i];
-    lv_obj_clear_flag(kTank[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(kTank[i], LV_ALIGN_TOP_MID, 0, y);
-    y += 44;
+    y += 46;
     lv_label_set_text(kTankName[i], t.name);
-    const bool waste = t.fluid == 2 || t.fluid == 5;
-    const bool warn = !std::isnan(t.level) && (waste ? t.level >= 80 : t.level <= 15);
-    const lv_color_t c = warn ? C_WARN : waste ? C_MUTED : t.fluid == 1 ? C_ACCENT : C_SOLAR;
+    const lv_color_t c = tankColor(t);
     lv_obj_set_style_bg_color(kTankFill[i], c, 0);
-    lv_obj_set_style_text_color(kTankPct[i], warn ? C_WARN : C_INK, 0);
+    lv_obj_set_style_text_color(kTankPct[i], c.full == C_WARN.full ? C_WARN : C_INK, 0);
     if (std::isnan(t.level)) {
       lv_label_set_text(kTankPct[i], DASH);
       lv_obj_set_width(kTankFill[i], 0);
@@ -1116,22 +1419,30 @@ static void updateTanksPage(const Live& l, const Settings& s, bool ok) {
       lv_obj_set_width(kTankFill[i], (int)(224 * constrain(t.level, 0.0f, 100.0f) / 100));
     }
   }
-  for (int i = 0; i < R_TEMPS; i++) {
-    if (i >= nm) {
-      lv_obj_add_flag(kTemp[i], LV_OBJ_FLAG_HIDDEN);
-      continue;
-    }
+  show(kNone, ok && nt == 0);
+}
+
+static void updateSensorsPage(const Live& l, const Settings& s, bool ok) {
+  const int n = ok ? std::min(l.nTemps, MAX_TEMPS) : 0;
+  layoutSensors(n);
+  show(eNone, ok && n == 0);
+  for (int i = 0; i < n; i++) {
     const TempSensor& t = l.temps[i];
-    lv_obj_clear_flag(kTemp[i], LV_OBJ_FLAG_HIDDEN);
-    lv_obj_align(kTemp[i], LV_ALIGN_TOP_MID, 0, y);
-    y += 34;
-    lv_label_set_text(kTempName[i], t.name);
-    char b[16];
+    lv_label_set_text(eName[i], t.name);
+    char b[24];
     fmtTemp(b, sizeof b, t.c, s.celsius);
-    lv_label_set_text(kTempVal[i], b);
+    lv_label_set_text(eVal[i], b);
+    const bool cold = t.type == 1 || t.type == 6;  // fridge, freezer
+    const lv_color_t c = std::isnan(t.c) ? C_MUTED : t.c >= 35 ? C_WARN : cold || t.c <= 3 ? C_ACCENT : C_SOLAR;
+    lv_obj_set_style_arc_color(eTArc[i], c, LV_PART_INDICATOR);
+    lv_arc_set_value(eTArc[i], std::isnan(t.c) ? -20 : (int)lroundf(constrain(t.c, -20.0f, 50.0f)));
+    const bool hum = !std::isnan(t.humidity);
+    show(eHArc[i], hum);
+    if (hum) lv_arc_set_value(eHArc[i], (int)lroundf(constrain(t.humidity, 0.0f, 100.0f)));
+    if (hum && n == 1 && !std::isnan(t.pressure)) lv_label_set_text_fmt(eHum[i], "%.0f%%\n%.0f hPa", t.humidity, t.pressure);
+    else if (hum) lv_label_set_text_fmt(eHum[i], "%.0f%%", t.humidity);
+    else lv_label_set_text(eHum[i], "");
   }
-  if (ok && nt == 0 && nm == 0) lv_obj_clear_flag(kNone, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(kNone, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void updateTodayPage(const Live& l, const Settings& s, bool ok) {
@@ -1201,18 +1512,19 @@ void update() {
     x += w + 6;
   }
 
-  // status line (the Tanks, Settings, This screen and Connection pages have no room for it)
+  // status line (the list pages have no room for it; on Now it sits between the gauges)
   const StatusNow stat = statusNow(l, s, true);
   lv_label_set_text(statusLbl, stat.text);
   lv_obj_set_style_text_color(statusLbl, stat.color, 0);
   lv_obj_set_style_bg_color(statusDot, stat.color, 0);
-  if (page == P_TANKS || page == P_SET || page == P_SCREEN || page == P_CONN) lv_obj_add_flag(lv_obj_get_parent(statusLbl), LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_clear_flag(lv_obj_get_parent(statusLbl), LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_max_width(statusLbl, page == P_NOW ? 170 : 250, 0);
+  lv_obj_align(lv_obj_get_parent(statusLbl), LV_ALIGN_TOP_MID, 0, page == P_NOW ? 258 : 282);
+  show(lv_obj_get_parent(statusLbl), !(page == P_CTRL || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
 
   // edge ring
   const bool haveSoc = ok && !std::isnan(l.soc);
   const bool low = haveSoc && socLow(l, s);
-  if (page == P_NOW || page == P_BATT) {
+  if (page == P_BATT) {
     lv_obj_clear_flag(ring, LV_OBJ_FLAG_HIDDEN);
     lv_arc_set_value(ring, haveSoc ? (int)lroundf(l.soc) : 0);
     lv_obj_set_style_arc_color(ring, low ? C_WARN : C_BATT, LV_PART_INDICATOR);
@@ -1230,7 +1542,9 @@ void update() {
   updateBatteryPage(l, haveSoc, low);
   updateSolarPage(l, ok);
   updateAcPage(l, s, ok);
-  updateTanksPage(l, s, ok);
+  updateControls(l, s, ok);
+  updateTanksPage(l, ok);
+  updateSensorsPage(l, s, ok);
   updateTodayPage(l, s, ok);
   updateSettingsPage(l, s);
   updateScreenPage(s);
