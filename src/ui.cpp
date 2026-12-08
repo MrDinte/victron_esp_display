@@ -1,14 +1,17 @@
-// The 7" layout (1024x600): a top bar (clock, solar today, a temperature or battery voltage),
-// eight pages you swipe between, and a bottom bar (status, page dots, Home and Settings).
-//   0 Now        power flow: solar, AC in, AC loads, DC loads around the battery
-//   1 Battery    2 Solar    3 AC (inverter/charger and AC input)    4 Tanks & temperatures
-//   5 Today      6 History  7 Settings & info
+// The 7" layout (1024x600; the 4.3" uses it scaled): a top bar (clock, solar today, a
+// temperature or battery voltage), ten pages you swipe between, and a bottom bar (status,
+// page dots, Controls, Home and Settings).
+//   0 Now        power flow: solar, AC in, AC loads, DC loads around the battery, with gauges
+//   1 Controls   relays and switch outputs, and this screen's settings
+//   2 Battery    3 Solar    4 AC (inverter/charger and AC input)    5 Tanks    6 Sensors
+//   7 Today      8 History  9 Settings & info
 #include "ui.h"
 
 #include <strings.h>
 #include <time.h>
 
 #include "ui_common.h"
+#include "ui_wide.h"
 #include "victron.h"
 #include "ui_scale.h"  // last: scales the 7" layout for the 4.3"
 
@@ -18,21 +21,22 @@
 
 namespace ui {
 
-enum { P_NOW, P_BATT, P_SOLAR, P_AC, P_TANKS, P_TODAY, P_HIST, P_INFO, PAGES };
+enum { P_NOW, P_CTRL, P_BATT, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_HIST, P_INFO, PAGES };
 
 // ---- widgets ---------------------------------------------------------------
 static lv_obj_t *clockLbl, *dateLbl, *chipSolar, *chipAside;
-static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *homeIcon, *setBtn, *setIcon, *updDot;
+static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *homeIcon, *ctlIcon, *setBtn, *setIcon, *updDot;
 static lv_obj_t* dots[PAGES];
 static lv_obj_t* tiles;
 
 struct Node {
-  lv_obj_t *badge, *icon, *label, *value, *unit, *sub;
+  lv_obj_t *gauge, *badge, *icon, *label, *value, *unit, *sub;
+  float peak;  // the most it has shown since start: the gauge goes round to that
 };
 static Node nSolar, nAcIn, nAcLoad, nDcLoad;
 static lv_obj_t *hubRing, *hubPct, *hubPctUnit, *hubPower, *hubState, *invLine;
 // first-time setup: how to reach the phone page, with a QR code
-static lv_obj_t *setupBox, *setupQr, *setupTitle, *setupSteps;
+static lv_obj_t *setupBox, *setupCard, *setupQr, *setupTitle, *setupSteps, *setupPick, *setupClose;
 
 struct Link {
   lv_point_t pts[2];   // 7" pixels, for the moving dots
@@ -101,21 +105,23 @@ static void buildBars(lv_obj_t* scr) {
   lv_obj_set_style_radius(statusDot, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_opa(statusDot, LV_OPA_COVER, 0);
   statusLbl = label(statusPill, &lv_font_montserrat_20, C_MUTED, "Starting...");
+  lv_label_set_long_mode(statusLbl, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_max_width(statusLbl, 470, 0);  // stops short of the page dots
 
   // page dots: tap one to jump to that page
   for (int i = 0; i < PAGES; i++) {
     dots[i] = lv_obj_create(bot);
     lv_obj_remove_style_all(dots[i]);
-    lv_obj_set_size(dots[i], 18, 5);
+    lv_obj_set_size(dots[i], 14, 5);
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
-    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 2 * 64 + 12 + 28) - (PAGES - 1 - i) * 24, -4);
+    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (PAGES - 1 - i) * 20, -4);
     lv_obj_add_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(dots[i], 18);
+    lv_obj_set_ext_click_area(dots[i], 14);
     lv_obj_add_event_cb(dots[i], goPage, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
 
-  // Home and Settings buttons, on every page
+  // Controls, Home and Settings buttons, on every page
   auto navBtn = [&](lv_obj_t** icon, const char* sym, int page, int x) {
     lv_obj_t* b = lv_btn_create(bot);
     lv_obj_set_size(b, 64, 46);
@@ -132,6 +138,7 @@ static void buildBars(lv_obj_t* scr) {
   };
   setBtn = navBtn(&setIcon, LV_SYMBOL_SETTINGS, P_INFO, -24);
   navBtn(&homeIcon, LV_SYMBOL_HOME, P_NOW, -24 - 64 - 12);
+  navBtn(&ctlIcon, LV_SYMBOL_POWER, P_CTRL, -24 - 2 * (64 + 12));
 
   // red dot on the Settings button while a newer firmware version is available
   lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -149,12 +156,12 @@ static void buildBars(lv_obj_t* scr) {
 
   // only shown while the screen isn't on Wi-Fi yet: how to reach the setup page
   hintLbl = label(bot, &lv_font_montserrat_18, C_MUTED);
-  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 2 * 64 - 12 - 18, -4);
+  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
 }
 
 // ---- Now: four parts around the battery, with moving dots -------------------
 static constexpr int HUB_X = W / 2, HUB_Y = BODY_H / 2, HUB_R = 84, RING_D = 2 * HUB_R + 28;
-static constexpr int BADGE_R = 50, NODE_DX = HUB_X - 250, NODE_DY = 135;
+static constexpr int BADGE_R = 50, GAUGE_D = 2 * BADGE_R + 18, NODE_DX = HUB_X - 250, NODE_DY = 135;
 
 static void dotAnim(void* var, int32_t v) {
   Link* k = (Link*)lv_obj_get_user_data((lv_obj_t*)var);
@@ -171,7 +178,7 @@ static void dotAnim(void* var, int32_t v) {
 static void buildLink(lv_obj_t* parent, Link& k, int nx, int ny, lv_color_t color) {
   const float dx = HUB_X - nx, dy = HUB_Y - ny, len = sqrtf(dx * dx + dy * dy);
   const float ux = dx / len, uy = dy / len;
-  k.pts[0] = {(lv_coord_t)(nx + ux * (BADGE_R + 12)), (lv_coord_t)(ny + uy * (BADGE_R + 12))};
+  k.pts[0] = {(lv_coord_t)(nx + ux * (GAUGE_D / 2 + 8)), (lv_coord_t)(ny + uy * (GAUGE_D / 2 + 8))};
   k.pts[1] = {(lv_coord_t)(HUB_X - ux * (RING_D / 2 + 10)), (lv_coord_t)(HUB_Y - uy * (RING_D / 2 + 10))};
   k.dir = 0;
   k.periodMs = 0;
@@ -219,8 +226,23 @@ static void setLink(Link& k, float kw, bool intoHub) {
   }
 }
 
-// One part of the system. Tapping its icon or its numbers opens its page.
+// One part of the system, with a gauge round it (like Venus OS's round graphs). Tapping its
+// icon or its numbers opens its page.
 static void buildNode(lv_obj_t* parent, Node& n, int cx, int cy, bool textLeft, lv_color_t color, const char* icon, const char* name, int page) {
+  n.gauge = lv_arc_create(parent);
+  lv_obj_set_size(n.gauge, GAUGE_D, GAUGE_D);
+  lv_obj_set_pos(n.gauge, cx - GAUGE_D / 2, cy - GAUGE_D / 2);
+  lv_arc_set_rotation(n.gauge, 270);
+  lv_arc_set_bg_angles(n.gauge, 0, 360);
+  lv_arc_set_range(n.gauge, 0, 100);
+  lv_obj_remove_style(n.gauge, nullptr, LV_PART_KNOB);
+  lv_obj_clear_flag(n.gauge, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_width(n.gauge, 6, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(n.gauge, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(n.gauge, C_FAINT, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(n.gauge, color, LV_PART_INDICATOR);
+  lv_arc_set_value(n.gauge, 0);
+
   n.badge = lv_obj_create(parent);
   lv_obj_remove_style_all(n.badge);
   lv_obj_set_size(n.badge, BADGE_R * 2, BADGE_R * 2);
@@ -238,7 +260,7 @@ static void buildNode(lv_obj_t* parent, Node& n, int cx, int cy, bool textLeft, 
   lv_obj_t* box = plain(parent);
   const int bw = 186;
   lv_obj_set_size(box, bw, 140);
-  const int bx = textLeft ? cx - BADGE_R - 16 - bw : cx + BADGE_R + 16;
+  const int bx = textLeft ? cx - GAUGE_D / 2 - 8 - bw : cx + GAUGE_D / 2 + 8;
   lv_obj_set_pos(box, bx, cy - 70);
   lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(box, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
@@ -331,14 +353,14 @@ static void buildNow(lv_obj_t* page) {
   lv_obj_set_style_bg_opa(setupBox, LV_OPA_COVER, 0);
   lv_obj_add_flag(setupBox, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* box = plain(setupBox);
-  lv_obj_set_size(box, 760, 380);
+  lv_obj_set_size(box, 860, 430);
   lv_obj_align(box, LV_ALIGN_CENTER, 0, 0);
   lv_obj_set_style_bg_color(box, C_TILE, 0);
   lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(box, 24, 0);
   lv_obj_set_style_pad_all(box, 32, 0);
   // the QR code is always black on white so any phone camera reads it
-  lv_obj_t* card = plain(box);
+  lv_obj_t* card = setupCard = plain(box);
   lv_obj_set_size(card, 236, 236);
   lv_obj_align(card, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_set_style_radius(card, 16, 0);
@@ -349,11 +371,27 @@ static void buildNow(lv_obj_t* page) {
   setupTitle = label(box, &lv_font_montserrat_28, C_INK, "");
   lv_obj_set_pos(setupTitle, 268, 0);
   setupSteps = label(box, &lv_font_montserrat_20, C_MUTED, "");
-  lv_obj_set_width(setupSteps, 760 - 64 - 268);
+  lv_obj_set_width(setupSteps, 860 - 64 - 268);
   lv_label_set_long_mode(setupSteps, LV_LABEL_LONG_WRAP);
   lv_label_set_recolor(setupSteps, true);
   lv_obj_set_style_text_line_space(setupSteps, 6, 0);
   lv_obj_set_pos(setupSteps, 268, 52);
+  // pick the Wi-Fi on this screen instead; close a hotspot opened by hand
+  auto btn = [&](lv_obj_t** lbl, int x, int w, lv_event_cb_t cb) {
+    lv_obj_t* b = lv_btn_create(box);
+    lv_obj_set_size(b, w, 56);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, 0);
+    lv_obj_set_style_bg_color(b, C_BG, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(b, 28, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    *lbl = label(b, &lv_font_montserrat_20, C_INK, "");
+    lv_obj_center(*lbl);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  };
+  btn(&setupPick, 268, 250, [](lv_event_t*) { wifiOpen(); });
+  lv_label_set_text(setupPick, LV_SYMBOL_WIFI "  Choose Wi-Fi here");
+  btn(&setupClose, 268 + 250 + 12, 166, [](lv_event_t*) { net::closeSetupHotspot(); });
   lv_obj_add_flag(setupBox, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -373,25 +411,51 @@ static void updateSetup(const Settings& s) {
     lv_qrcode_update(setupQr, code.c_str(), code.size());
   }
   const char* ink = hx(C_INK);
-  if (ap) {
+  // the hotspot QR code only once the hotspot is really up: a phone that scans too early
+  // finds no network and goes back to its own Wi-Fi
+  const bool ready = !ap || !net::setupHotspotByHand() || net::setupHotspotReady();
+  ready ? lv_obj_clear_flag(setupCard, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(setupCard, LV_OBJ_FLAG_HIDDEN);
+  ap ? lv_obj_clear_flag(lv_obj_get_parent(setupPick), LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(lv_obj_get_parent(setupPick), LV_OBJ_FLAG_HIDDEN);
+  const bool byHand = net::setupHotspotByHand();
+  byHand ? lv_obj_clear_flag(lv_obj_get_parent(setupClose), LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(lv_obj_get_parent(setupClose), LV_OBJ_FLAG_HIDDEN);
+  if (byHand) {
+    if (ready) lv_label_set_text_fmt(setupClose, "Close  (%d min)", net::setupHotspotMinutesLeft());
+    else lv_label_set_text(setupClose, "Cancel");
+    lv_label_set_text(setupTitle, "Change Wi-Fi");
+    if (!ready) {
+      lv_label_set_text(setupSteps, "Starting the hotspot...\nThe code shows when it's ready to join.");
+      return;
+    }
+    lv_label_set_text_fmt(setupSteps,
+                          "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "#\n"
+                          "     or scan the code. No internet? Stay on it.\n"
+                          "2.  The settings page opens. If not, go to #%s 192.168.4.1#\n"
+                          "3.  Pick the new Wi-Fi and Save.",
+                          ink, ink);
+  } else if (ap) {
     lv_label_set_text(setupTitle, "Set up VicTouch");
     lv_label_set_text_fmt(setupSteps,
-                          "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "# (or scan the code).\n"
-                          "2.  The settings page opens. If it doesn't, go to #%s 192.168.4.1#\n"
-                          "3.  Pick your Wi-Fi, enter your GX device's IP address (or your VRM details) and Save.\n\n"
-                          "To try it without a GX device, tick #%s Show demo data instead#.",
+                          "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "#\n"
+                          "     or scan the code.\n"
+                          "2.  The settings page opens. If not, go to #%s 192.168.4.1#\n"
+                          "3.  Pick your Wi-Fi, enter your GX device's IP address (or your VRM details) and Save.\n"
+                          "No GX device? Tick #%s Show demo data instead.#",
                           ink, ink, ink);
   } else {
     lv_label_set_text(setupTitle, "Almost there");
     lv_label_set_text_fmt(setupSteps,
-                          "1.  On a phone on the same Wi-Fi, scan the code or open #%s %s#\n"
+                          "1.  On a phone on the same Wi-Fi, scan the code\n"
+                          "     or open #%s %s#\n"
                           "2.  Enter the GX device's IP address, or choose VRM to connect from anywhere.\n"
                           "3.  On the GX, turn on MQTT: Settings, Integrations, MQTT access.",
                           ink, addr.c_str());
   }
 }
 
-static void setNode(Node& n, float kw) {
+/** floor: the gauge's full scale until the power has been higher (kW) */
+static void setNode(Node& n, float kw, float floor) {
+  n.peak = fmaxf(fmaxf(n.peak, floor), std::isnan(kw) ? 0 : fabsf(kw));
+  lv_arc_set_value(n.gauge, std::isnan(kw) ? 0 : (int)lroundf(100 * fabsf(kw) / n.peak));
   char v[16];
   const char* u;
   fmtPower(v, sizeof v, &u, kw);
@@ -474,6 +538,11 @@ static void buildInfo(lv_obj_t* page) {
   lv_obj_set_style_pad_bottom(t, 6, 0);
   iAddr = infoRow(col, "Change settings on your phone");
   iWifi = infoRow(col, "Wi-Fi");
+  lv_obj_t* wifiRow = lv_obj_get_parent(iWifi);
+  lv_obj_add_flag(wifiRow, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_color(wifiRow, C_TILE, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(wifiRow, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_event_cb(wifiRow, [](lv_event_t*) { wifiOpen(); }, LV_EVENT_CLICKED, nullptr);
   iGx = infoRow(col, "GX device");
   iSys = infoRow(col, "System");
   iErr = infoRow(col, "Last problem");
@@ -567,13 +636,16 @@ void create() {
     lv_obj_clear_flag(t[i], LV_OBJ_FLAG_SCROLLABLE);
   }
   buildNow(t[P_NOW]);
+  buildControls(t[P_CTRL]);
   buildBattery(t[P_BATT]);
   buildSolar(t[P_SOLAR]);
   buildAc(t[P_AC]);
   buildTanks(t[P_TANKS]);
+  buildSensors(t[P_SENS]);
   buildToday(t[P_TODAY]);
   buildHistory(t[P_HIST]);
   buildInfo(t[P_INFO]);
+  wifiBuild(scr);  // last: it covers everything while it's open
   update();
 }
 
@@ -603,7 +675,8 @@ static void setStatus(const char* text, lv_color_t color) {
 static void updateInfo(const Live& l, const Settings& s) {
   const std::string addr = net::address();
   lv_label_set_text(iAddr, addr.length() ? addr.c_str() : "-");
-  lv_label_set_text(iWifi, net::connected() ? net::ssidInUse().c_str() : net::apMode() ? "not connected - setup hotspot is on" : "connecting...");
+  if (net::connected()) lv_label_set_text_fmt(iWifi, "%s  #%s - tap to change#", net::ssidInUse().c_str(), hx(C_MUTED));
+  else lv_label_set_text_fmt(iWifi, "%s  #%s - tap to choose#", net::apMode() ? "not connected, setup hotspot is on" : "connecting...", hx(C_MUTED));
   if (s.demo) lv_label_set_text(iGx, "Demo data (simulated)");
   else if (gxSetUp(s)) {
     const char* gx = s.link == LINK_VRM ? "VRM" : s.host.c_str();
@@ -682,7 +755,10 @@ void update() {
   const bool full = forceFull || page != lastPage || data::version() != lastData || millis() - lastFull > 60000;
   forceFull = false;
   if (full) lastPage = page, lastData = data::version(), lastFull = millis();
+  wifiUpdate();
   switch (page) {
+    case P_CTRL: updateControls(l, s); break;
+    case P_SENS: updateSensors(l, s); break;
     case P_BATT: updateBattery(l, full); break;
     case P_SOLAR: updateSolar(l, full); break;
     case P_AC: updateAc(l, full); break;
@@ -696,12 +772,13 @@ void update() {
   // where to change settings
   const bool online = net::connected();
   lv_label_set_text(hintLbl, online ? "" : net::address().c_str());
-  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 2 * 64 - 12 - 18, -4);
+  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
   for (int i = 0; i < PAGES; i++) {
     if (online || s.demo) lv_obj_clear_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
   }
   lv_obj_set_style_text_color(homeIcon, page == P_NOW ? C_INK : C_MUTED, 0);
+  lv_obj_set_style_text_color(ctlIcon, page == P_CTRL ? C_INK : C_MUTED, 0);
   lv_obj_set_style_text_color(setIcon, page == P_INFO ? C_INK : C_MUTED, 0);
   if (ota::showDot()) lv_obj_clear_flag(updDot, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(updDot, LV_OBJ_FLAG_HIDDEN);
@@ -732,6 +809,7 @@ void update() {
     for (Node* n : {&nSolar, &nAcIn, &nAcLoad, &nDcLoad}) {
       lv_label_set_text(n->value, "\xE2\x80\x93");
       lv_label_set_text(n->sub, "");
+      lv_arc_set_value(n->gauge, 0);
     }
     lv_label_set_text(hubPct, "\xE2\x80\x93");
     lv_label_set_text(hubPower, "");
@@ -741,11 +819,11 @@ void update() {
     for (Link* k : {&lSolar, &lAcIn, &lAcLoad, &lDcLoad}) setLink(*k, 0, true);
     return;
   }
-  setNode(nSolar, l.solar);
-  setNode(nAcIn, l.acConnected || fabsf(l.acIn) > IDLE_KW ? fabsf(l.acIn) : 0);
+  setNode(nSolar, l.solar, 0.4f);
+  setNode(nAcIn, l.acConnected || fabsf(l.acIn) > IDLE_KW ? fabsf(l.acIn) : 0, 1.0f);
   lv_obj_set_style_text_color(nAcIn.value, l.acConnected || fabsf(l.acIn) > IDLE_KW ? C_ACIN : C_MUTED, 0);
-  setNode(nAcLoad, l.acLoad);
-  setNode(nDcLoad, l.dcLoad);
+  setNode(nAcLoad, l.acLoad, 0.6f);
+  setNode(nDcLoad, l.dcLoad, 0.3f);
 
   // solar: charger state (first MPPT), or "Not generating"
   if (l.solar > IDLE_KW) {

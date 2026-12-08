@@ -8,16 +8,19 @@ cd "$(dirname "$0")"
 LV=../.pio/libdeps/waveshare_7b/lvgl
 [ -d "$LV" ] || LV=../.pio/libdeps/knob18/lvgl
 BOARD=${BOARD:-7b}
-mkdir -p build/lvgl build/app-$BOARD
+mkdir -p build/app-$BOARD
 VER=$(sed -n 's/.*-DEH_VERSION=\\"\([^\\]*\)\\".*/\1/p' ../platformio.ini | head -1)
 FLAGS="-O1 -DGC_SIM -DLV_CONF_INCLUDE_SIMPLE -DEH_VERSION=\"$VER\" -I. -I$LV -I$LV/src -I../src"
 # LVGL objects are reused between builds; a change to include/lv_conf.h rebuilds them.
 CONF=$(md5sum ../include/lv_conf.h | cut -c1-8)
+LVO=build/lvgl-$CONF
+rm -rf $(ls -d build/lvgl* 2>/dev/null | grep -v "^$LVO\$")
+mkdir -p $LVO
 for f in $(find $LV/src -name '*.c'); do
-  o=build/lvgl/$(echo "$f$CONF" | md5sum | cut -c1-12).o
+  o=$LVO/$(echo "$f" | md5sum | cut -c1-12).o
   [ -f "$o" ] || gcc $FLAGS -c "$f" -o "$o"
 done
-for f in ../src/fonts/*.c; do gcc $FLAGS -c "$f" -o build/lvgl/$(basename "$f" .c).o; done
+for f in ../src/fonts/*.c; do gcc $FLAGS -c "$f" -o $LVO/$(basename "$f" .c).o; done
 A=build/app-$BOARD
 if [ "$BOARD" = knob18 ]; then
   FLAGS="$FLAGS -DGC_KNOB18"
@@ -25,14 +28,14 @@ if [ "$BOARD" = knob18 ]; then
   OUT=build/render_round
 elif [ "$BOARD" = 43 ]; then
   FLAGS="$FLAGS -DGC_43"
-  UI="ui ui_pages"
+  UI="ui ui_pages ui_wifi"
   OUT=build/render43
 else
-  UI="ui ui_pages"
+  UI="ui ui_pages ui_wifi"
   OUT=build/render
 fi
 rm -f $A/*.o
 for u in $UI ui_common victron_store; do g++ -std=c++17 $FLAGS -c ../src/$u.cpp -o $A/$u.o; done
 g++ -std=c++17 $FLAGS -c sim_main.cpp -o $A/sim_main.o
-g++ build/lvgl/*.o $A/*.o -o $OUT -lm
+g++ $LVO/*.o $A/*.o -o $OUT -lm
 echo "built sim/$OUT"

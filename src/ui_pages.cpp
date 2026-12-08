@@ -1,8 +1,11 @@
-// The 7" pages beyond "Now": Battery, Solar, AC (inverter/charger and AC input),
-// Tanks & temperatures, Today and History.
+// The 7" / 4.3" pages beyond "Now": Controls, Battery, Solar, AC (inverter/charger and AC
+// input), Tanks, Sensors, Today and History.
+#include <cstring>
 #include <ctime>
 
 #include "ui_common.h"
+#include "ui_wide.h"
+#include "victron.h"
 #include "ui_scale.h"  // last: scales the 7" layout for the 4.3"
 
 namespace ui {
@@ -512,18 +515,17 @@ void updateAc(const Live& l, bool) {
 // ============================================================================
 // Tanks & temperatures
 // ============================================================================
-static constexpr int TANK_BAR_H = 200;
+static constexpr int TANK_BAR_H = 300;
 static lv_obj_t *tkBox[MAX_TANKS], *tkFill[MAX_TANKS], *tkIcon[MAX_TANKS], *tkPct[MAX_TANKS], *tkName[MAX_TANKS], *tkLeft[MAX_TANKS];
-static lv_obj_t *tmBox[MAX_TEMPS], *tmIcon[MAX_TEMPS], *tmName[MAX_TEMPS], *tmVal[MAX_TEMPS], *tmHum[MAX_TEMPS];
-static lv_obj_t *tkNone, *tmNone;
+static lv_obj_t* tkNone;
 
 void buildTanks(lv_obj_t* page) {
-  pageTitle(page, "Tanks & temperatures");
+  pageTitle(page, "Tanks");
   const int cw = (W - 64) / MAX_TANKS;
   for (int i = 0; i < MAX_TANKS; i++) {
     tkBox[i] = plain(page);
-    lv_obj_set_pos(tkBox[i], 32 + i * cw, 52);
-    lv_obj_set_size(tkBox[i], cw, 270);
+    lv_obj_set_pos(tkBox[i], 32 + i * cw, 56);
+    lv_obj_set_size(tkBox[i], cw, TANK_BAR_H + 50);
     // the tank: a rounded bar that fills from the bottom
     lv_obj_t* bar = plain(tkBox[i]);
     lv_obj_set_size(bar, 64, TANK_BAR_H);
@@ -540,9 +542,9 @@ void buildTanks(lv_obj_t* page) {
     tkIcon[i] = label(tkBox[i], &eh_icons_28, C_MUTED, ICON_WATER);
     lv_obj_set_pos(tkIcon[i], 84, 8);
     tkPct[i] = label(tkBox[i], &lv_font_montserrat_28, C_INK, "-");
-    lv_obj_set_pos(tkPct[i], 84, 150);
+    lv_obj_set_pos(tkPct[i], 84, TANK_BAR_H - 50);
     tkLeft[i] = label(tkBox[i], &lv_font_montserrat_16, C_MUTED, "");
-    lv_obj_set_pos(tkLeft[i], 84, 186);
+    lv_obj_set_pos(tkLeft[i], 84, TANK_BAR_H - 14);
     tkName[i] = label(tkBox[i], &lv_font_montserrat_18, C_INK, "");
     lv_obj_set_width(tkName[i], cw - 12);
     lv_label_set_long_mode(tkName[i], LV_LABEL_LONG_DOT);
@@ -550,29 +552,11 @@ void buildTanks(lv_obj_t* page) {
   }
   tkNone = label(page, &lv_font_montserrat_20, C_MUTED, "No tank sensors found on the GX device.");
   lv_obj_set_pos(tkNone, 32, 120);
-
-  const int tw = (W - 64 - (MAX_TEMPS - 1) * 16) / MAX_TEMPS;
-  for (int i = 0; i < MAX_TEMPS; i++) {
-    tmBox[i] = tile(page, 32 + i * (tw + 16), 334, tw, 112);
-    tmIcon[i] = label(tmBox[i], &eh_icons_28, C_MUTED, ICON_THERMO);
-    lv_obj_align(tmIcon[i], LV_ALIGN_TOP_LEFT, 0, 0);
-    tmName[i] = label(tmBox[i], &lv_font_montserrat_18, C_MUTED, "");
-    lv_obj_set_width(tmName[i], tw - 72);
-    lv_label_set_long_mode(tmName[i], LV_LABEL_LONG_DOT);
-    lv_obj_align(tmName[i], LV_ALIGN_TOP_LEFT, 36, 4);
-    tmVal[i] = label(tmBox[i], &lv_font_montserrat_32, C_INK, "-");
-    lv_obj_align(tmVal[i], LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    tmHum[i] = label(tmBox[i], &lv_font_montserrat_18, C_MUTED, "");
-    lv_obj_align(tmHum[i], LV_ALIGN_BOTTOM_RIGHT, 0, -4);
-  }
-  tmNone = label(page, &lv_font_montserrat_20, C_MUTED, "No temperature sensors found.");
-  lv_obj_set_pos(tmNone, 32, 380);
 }
 
 void updateTanks(const Live& l, bool) {
-  const Settings s = net::settings();
   const bool ok = fresh(l);
-  const int nt = ok ? l.nTanks : 0, nm = ok ? l.nTemps : 0;
+  const int nt = ok ? l.nTanks : 0;
   for (int i = 0; i < MAX_TANKS; i++) {
     if (i >= nt) {
       lv_obj_add_flag(tkBox[i], LV_OBJ_FLAG_HIDDEN);
@@ -585,7 +569,8 @@ void updateTanks(const Live& l, bool) {
     // waste tanks warn when full, the others when nearly empty
     const bool waste = t.fluid == 2 || t.fluid == 5;
     const bool warn = !std::isnan(t.level) && (waste ? t.level >= 80 : t.level <= 15);
-    const lv_color_t c = warn ? C_WARN : waste ? C_MUTED : t.fluid == 1 ? C_ACCENT : C_SOLAR;
+    // fresh water: a lighter blue than the battery's (as on the round screen)
+    const lv_color_t c = warn ? C_WARN : waste ? C_MUTED : t.fluid == 1 ? lv_color_mix(lv_color_white(), C_ACCENT, 110) : C_SOLAR;
     lv_obj_set_style_bg_color(tkFill[i], c, 0);
     lv_obj_set_style_text_color(tkIcon[i], c, 0);
     if (std::isnan(t.level)) {
@@ -602,24 +587,286 @@ void updateTanks(const Live& l, bool) {
   }
   if (ok && nt == 0) lv_obj_clear_flag(tkNone, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(tkNone, LV_OBJ_FLAG_HIDDEN);
+}
 
+static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+
+// ============================================================================
+// Sensors: a round gauge per temperature sensor, like Venus OS's Environment page.
+// Outer arc: temperature (-20..50 C); inner arc: humidity, when the sensor has it.
+// ============================================================================
+static lv_obj_t *eBox[MAX_TEMPS], *eTArc[MAX_TEMPS], *eHArc[MAX_TEMPS], *eName[MAX_TEMPS], *eVal[MAX_TEMPS], *eHum[MAX_TEMPS],
+    *eUnder[MAX_TEMPS], *eNone;
+static int eLayout = -1;
+
+void buildSensors(lv_obj_t* page) {
+  pageTitle(page, "Sensors");
   for (int i = 0; i < MAX_TEMPS; i++) {
-    if (i >= nm) {
-      lv_obj_add_flag(tmBox[i], LV_OBJ_FLAG_HIDDEN);
-      continue;
+    lv_obj_t* b = eBox[i] = plain(page);
+    for (lv_obj_t** a : {&eTArc[i], &eHArc[i]}) {
+      *a = lv_arc_create(b);
+      lv_obj_set_style_pad_all(*a, 0, 0);
+      lv_arc_set_bg_angles(*a, 135, 45);
+      lv_obj_remove_style(*a, nullptr, LV_PART_KNOB);
+      lv_obj_clear_flag(*a, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_style_arc_color(*a, C_TILE, LV_PART_MAIN);
     }
-    lv_obj_clear_flag(tmBox[i], LV_OBJ_FLAG_HIDDEN);
-    const TempSensor& t = l.temps[i];
-    char b[16];
-    fmtTemp(b, sizeof b, t.c, s.celsius);
-    lv_label_set_text(tmVal[i], b);
-    lv_label_set_text(tmName[i], t.name);
-    lv_label_set_text(tmIcon[i], t.type == 1 || t.type == 6 ? ICON_SNOW : ICON_THERMO);
-    if (!std::isnan(t.humidity)) lv_label_set_text_fmt(tmHum[i], "%.0f%% RH", t.humidity);
-    else lv_label_set_text(tmHum[i], "");
+    lv_arc_set_range(eTArc[i], -20, 50);
+    lv_arc_set_range(eHArc[i], 0, 100);
+    lv_obj_set_style_arc_color(eHArc[i], C_ACCENT, LV_PART_INDICATOR);
+    lv_obj_t* col = plain(b);
+    lv_obj_set_size(col, LV_PCT(64), LV_SIZE_CONTENT);
+    lv_obj_center(col);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    eName[i] = label(col, &lv_font_montserrat_20, C_MUTED, "");
+    lv_obj_set_width(eName[i], LV_PCT(100));
+    lv_obj_set_style_text_align(eName[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(eName[i], LV_LABEL_LONG_DOT);
+    eVal[i] = label(col, &lv_font_montserrat_40, C_INK, DASH);
+    eHum[i] = label(col, &lv_font_montserrat_20, C_ACCENT, "");
+    // under the gauge: air pressure (Ruuvi)
+    eUnder[i] = label(b, &lv_font_montserrat_18, C_MUTED, "");
+    lv_obj_set_width(eUnder[i], LV_PCT(100));
+    lv_obj_set_style_text_align(eUnder[i], LV_TEXT_ALIGN_CENTER, 0);
   }
-  if (ok && nm == 0) lv_obj_clear_flag(tmNone, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(tmNone, LV_OBJ_FLAG_HIDDEN);
+  eNone = label(page, &lv_font_montserrat_20, C_MUTED,
+                "No temperature sensors on the GX device.\nBluetooth ones (Ruuvi and others) show here once the GX device has found them.");
+  lv_obj_set_width(eNone, W - 64);
+  lv_label_set_long_mode(eNone, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(eNone, 32, 120);
+  eLayout = -1;
+}
+
+/** Size and place the gauges for n sensors, side by side. */
+static void layoutSensors(int n) {
+  if (n == eLayout) return;
+  eLayout = n;
+  static const int D[MAX_TEMPS + 1] = {0, 300, 280, 250, 210};
+  const int d = D[n], cy = 60 + (BODY_H - 60 - 30) / 2;
+  const int w1 = d >= 280 ? 18 : 14, w2 = w1 - 4;
+  const lv_font_t* nameF = d >= 250 ? &lv_font_montserrat_20 : &lv_font_montserrat_18;
+  const lv_font_t* valF = n == 1 ? &lv_font_montserrat_48 : n <= 3 ? &lv_font_montserrat_40 : &lv_font_montserrat_32;
+  for (int i = 0; i < MAX_TEMPS; i++) {
+    show(eBox[i], i < n);
+    if (i >= n) continue;
+    const int cx = W * (2 * i + 1) / (2 * n);
+    lv_obj_set_size(eBox[i], d, d + 34);
+    lv_obj_set_pos(eBox[i], cx - d / 2, cy - d / 2);
+    lv_obj_set_size(eTArc[i], d, d);
+    lv_obj_align(eTArc[i], LV_ALIGN_TOP_MID, 0, 0);
+    const int dh = d - 2 * (w1 + 6);
+    lv_obj_set_size(eHArc[i], dh, dh);
+    lv_obj_align(eHArc[i], LV_ALIGN_TOP_MID, 0, w1 + 6);
+    lv_obj_set_style_arc_width(eTArc[i], w1, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(eTArc[i], w1, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(eHArc[i], w2, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(eHArc[i], w2, LV_PART_INDICATOR);
+    lv_obj_align(lv_obj_get_parent(eName[i]), LV_ALIGN_TOP_MID, 0, d / 2 - 52);
+    lv_obj_set_style_text_font(eName[i], nameF, 0);
+    (lv_obj_set_height)(eName[i], lv_font_get_line_height(nameF));  // one line, dots when too long (real pixels)
+    lv_obj_set_style_text_font(eVal[i], valF, 0);
+    lv_obj_set_style_text_font(eHum[i], nameF, 0);
+    lv_obj_align(eUnder[i], LV_ALIGN_BOTTOM_MID, 0, 0);
+  }
+}
+
+void updateSensors(const Live& l, const Settings& s) {
+  const bool ok = fresh(l);
+  const int n = ok ? std::min(l.nTemps, MAX_TEMPS) : 0;
+  layoutSensors(n);
+  show(eNone, ok && n == 0);
+  for (int i = 0; i < n; i++) {
+    const TempSensor& t = l.temps[i];
+    lv_label_set_text(eName[i], t.name);
+    char b[24];
+    fmtTemp(b, sizeof b, t.c, s.celsius);
+    lv_label_set_text(eVal[i], b);
+    const bool cold = t.type == 1 || t.type == 6;  // fridge, freezer
+    const lv_color_t c = std::isnan(t.c) ? C_MUTED : t.c >= 35 ? C_WARN : cold || t.c <= 3 ? C_ACCENT : C_SOLAR;
+    lv_obj_set_style_arc_color(eTArc[i], c, LV_PART_INDICATOR);
+    lv_arc_set_value(eTArc[i], std::isnan(t.c) ? -20 : (int)lroundf(constrain(t.c, -20.0f, 50.0f)));
+    const bool hum = !std::isnan(t.humidity);
+    show(eHArc[i], hum);
+    if (hum) {
+      lv_arc_set_value(eHArc[i], (int)lroundf(constrain(t.humidity, 0.0f, 100.0f)));
+      lv_label_set_text_fmt(eHum[i], "%.0f%% humidity", t.humidity);
+    } else {
+      lv_label_set_text(eHum[i], "");
+    }
+    if (!std::isnan(t.pressure)) lv_label_set_text_fmt(eUnder[i], "%.0f hPa", t.pressure);
+    else lv_label_set_text(eUnder[i], "");
+  }
+}
+
+// ============================================================================
+// Controls: relays and switch outputs on the GX device, then this screen's settings
+// ============================================================================
+static lv_obj_t *cRow[MAX_SWITCHES], *cName[MAX_SWITCHES], *cSw[MAX_SWITCHES], *cHold[MAX_SWITCHES], *cNone, *cNote;
+static lv_obj_t *cBright, *cTheme, *cPal, *cDim, *cSleep;
+static char cPath[MAX_SWITCHES][72];
+static int cWant[MAX_SWITCHES];
+static uint32_t cAt[MAX_SWITCHES];  // when it was switched; 0 = not waiting for the GX device
+
+static void switchTap(lv_event_t* e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  lv_obj_t* sw = lv_event_get_target(e);
+  const bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+  if (victron::write(cPath[i], on ? 1 : 0)) {
+    cWant[i] = on ? 1 : 0;
+    cAt[i] = lv_tick_get() | 1;
+    lv_label_set_text(cNote, "");
+  } else {
+    on ? lv_obj_clear_state(sw, LV_STATE_CHECKED) : lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_label_set_text(cNote, "Not connected to the GX device");
+  }
+}
+
+static void holdEvent(lv_event_t* e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) {
+    lv_label_set_text(cNote, victron::write(cPath[i], 1) ? "" : "Not connected to the GX device");
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    victron::write(cPath[i], 0);
+  }
+}
+
+static lv_obj_t* ctlPill(lv_obj_t* parent, lv_event_cb_t cb) {
+  lv_obj_t* b = lv_btn_create(parent);
+  lv_obj_set_size(b, LV_PCT(100), 50);
+  lv_obj_set_style_bg_color(b, C_BG, 0);
+  lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_radius(b, 25, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_t* l = label(b, &lv_font_montserrat_20, C_INK, "");
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  return l;
+}
+
+#ifndef GC_43  // the 4.3" backlight is only on or off
+static void brightnessStep(int d) {
+  const int b = net::settings().brightness;
+  net::setBrightness((uint8_t)LV_MAX(5, LV_MIN(100, (b / 10 + d) * 10)));
+}
+#endif
+
+void buildControls(lv_obj_t* page) {
+  pageTitle(page, "Controls");
+  // the GX device's switches: two columns of three
+  for (int i = 0; i < MAX_SWITCHES; i++) {
+    lv_obj_t* r = cRow[i] = tile(page, 32 + (i % 2) * 316, 56 + (i / 2) * 88, 300, 76);
+    lv_obj_set_style_pad_hor(r, 18, 0);
+    lv_obj_set_style_pad_ver(r, 0, 0);
+    cName[i] = label(r, &lv_font_montserrat_22, C_INK, "");
+    lv_obj_set_width(cName[i], 170);
+    lv_label_set_long_mode(cName[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(cName[i], LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t* sw = cSw[i] = lv_switch_create(r);
+    lv_obj_set_size(sw, 80, 42);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(sw, C_FAINT, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sw, C_GOOD, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, lv_color_white(), LV_PART_KNOB);
+    lv_obj_add_event_cb(sw, switchTap, LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)i);
+    lv_obj_t* h = cHold[i] = lv_btn_create(r);
+    lv_obj_set_size(h, 96, 46);
+    lv_obj_align(h, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_radius(h, 23, 0);
+    lv_obj_set_style_shadow_width(h, 0, 0);
+    lv_obj_set_style_bg_color(h, C_FAINT, 0);
+    lv_obj_set_style_bg_color(h, C_GOOD, LV_STATE_PRESSED);
+    lv_obj_t* hl = label(h, &lv_font_montserrat_20, C_INK, "Hold");
+    lv_obj_center(hl);
+    lv_obj_add_event_cb(h, holdEvent, LV_EVENT_ALL, (void*)(intptr_t)i);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+  }
+  cNone = label(page, &lv_font_montserrat_20, C_MUTED,
+                "Nothing to switch yet.\n\nOn the GX device, set a relay's function to Manual\n(Settings, Relay), or add a switch output such as\na SmartSwitch or GX IO-Extender.");
+  lv_obj_set_pos(cNone, 32, 64);
+  cNote = label(page, &lv_font_montserrat_18, C_WARN, "");
+  lv_obj_set_width(cNote, 616);
+  lv_label_set_long_mode(cNote, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(cNote, 32, 326);
+
+  // this screen
+  lv_obj_t* side = tile(page, W - 32 - 316, 8, 316, BODY_H - 24);
+  lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(side, 8, 0);
+  label(side, &lv_font_montserrat_18, C_MUTED, "This screen");
+#ifndef GC_43  // the 4.3" backlight is only on or off
+  lv_obj_t* br = plain(side);
+  lv_obj_set_size(br, LV_PCT(100), 50);
+  auto step = [&](const char* sym, lv_align_t al, lv_event_cb_t cb) {
+    lv_obj_t* b = lv_btn_create(br);
+    lv_obj_set_size(b, 64, 50);
+    lv_obj_align(b, al, 0, 0);
+    lv_obj_set_style_bg_color(b, C_BG, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(b, 25, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t* l = label(b, &lv_font_montserrat_22, C_INK, sym);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  };
+  step(LV_SYMBOL_MINUS, LV_ALIGN_LEFT_MID, [](lv_event_t*) { brightnessStep(-1); });
+  step(LV_SYMBOL_PLUS, LV_ALIGN_RIGHT_MID, [](lv_event_t*) { brightnessStep(+1); });
+  cBright = label(br, &lv_font_montserrat_20, C_INK, "");
+  lv_obj_align(cBright, LV_ALIGN_CENTER, 0, 0);
+#else
+  cBright = nullptr;
+#endif
+  cTheme = ctlPill(side, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
+  cPal = ctlPill(side, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
+  cDim = ctlPill(side, [](lv_event_t*) {
+    const uint8_t cur = net::settings().dimAfterMin;
+    int i = 0;
+    while (i < 5 && DIM_CHOICES[i] != cur) i++;
+    net::setDimAfter(DIM_CHOICES[(i + 1) % 5]);
+  });
+  cSleep = ctlPill(side, [](lv_event_t*) {
+    const uint8_t cur = net::settings().sleepAfterMin;
+    int i = 0;
+    while (i < 6 && SLEEP_CHOICES[i] != cur) i++;
+    net::setSleepAfter(SLEEP_CHOICES[(i + 1) % 6]);
+  });
+  lv_label_set_text(ctlPill(side, [](lv_event_t*) { wifiOpen(); }), LV_SYMBOL_WIFI "  Change Wi-Fi");
+}
+
+void updateControls(const Live& l, const Settings& s) {
+  const int n = fresh(l) ? l.nSwitches : 0;
+  for (int i = 0; i < MAX_SWITCHES; i++) {
+    show(cRow[i], i < n);
+    if (i >= n) continue;
+    const Switch& w = l.switches[i];
+    if (strcmp(cPath[i], w.path)) {  // a different switch in this row now
+      snprintf(cPath[i], sizeof cPath[i], "%s", w.path);
+      cAt[i] = 0;
+    }
+    lv_label_set_text(cName[i], w.name);
+    show(cSw[i], !w.momentary);
+    show(cHold[i], w.momentary);
+    // after a tap, wait up to 6 s for the GX device to follow before showing its state again
+    if (cAt[i]) {
+      if (w.state == cWant[i]) {
+        cAt[i] = 0;
+      } else if (lv_tick_elaps(cAt[i]) > 6000) {
+        cAt[i] = 0;
+        lv_label_set_text(cNote, s.link == LINK_VRM ? "The GX device didn't switch it. Through VRM the access token needs Full Control."
+                                                    : "The GX device didn't switch it. Is the relay's function set to Manual?");
+      }
+    }
+    if (!cAt[i]) w.state == 1 ? lv_obj_add_state(cSw[i], LV_STATE_CHECKED) : lv_obj_clear_state(cSw[i], LV_STATE_CHECKED);
+  }
+  show(cNone, n == 0);
+  if (cBright) lv_label_set_text_fmt(cBright, "Brightness %d%%", s.brightness);
+  lv_label_set_text_fmt(cTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
+  lv_label_set_text_fmt(cPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
+  if (s.dimAfterMin) lv_label_set_text_fmt(cDim, "Dim after %u min", s.dimAfterMin);
+  else lv_label_set_text(cDim, "Never dims");
+  if (s.sleepAfterMin) lv_label_set_text_fmt(cSleep, "Sleep after %u min", s.sleepAfterMin);
+  else lv_label_set_text(cSleep, "Never sleeps");
 }
 
 // ============================================================================
