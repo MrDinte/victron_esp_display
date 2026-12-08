@@ -1,0 +1,102 @@
+// Live readings from the Victron system, shared between the MQTT task and the screen.
+//
+// Power is in kW (like the history code), with the same signs everywhere:
+//   acIn     + taking power from the grid / shore / generator, - feeding back
+//   battery  + charging, - discharging
+#pragma once
+
+#include "compat.h"
+
+static constexpr int MAX_MPPT = 4;
+static constexpr int MAX_TANKS = 6;
+static constexpr int MAX_TEMPS = 4;
+
+/** A solar charger (MPPT) or a PV inverter. */
+struct SolarCharger {
+  char name[28] = "";
+  float kw = NAN;          // output power
+  float pvV = NAN;         // panel voltage
+  float todayKWh = NAN;    // yield today
+  int state = -1;          // charger state (0 off, 3 bulk, 4 absorption, 5 float...)
+};
+
+struct Tank {
+  char name[24] = "";
+  int fluid = 0;           // 0 fuel, 1 fresh water, 2 waste water, 3 live well, 4 oil, 5 black water, 6 petrol, 7 diesel...
+  float level = NAN;       // %
+  float capacity = NAN;    // m3
+  float remaining = NAN;   // m3
+};
+
+struct TempSensor {
+  char name[24] = "";
+  float c = NAN;
+  float humidity = NAN;    // % (Ruuvi and similar), NAN when the sensor has none
+  int type = 0;            // 0 battery, 1 fridge, 2 generic, 3 room, 4 outdoor, 5 water heater, 6 freezer
+};
+
+/** Where the inverter/charger's AC input comes from (com.victronenergy.system /Ac/ActiveIn/Source). */
+enum AcSource { SRC_NONE = 0, SRC_GRID = 1, SRC_GENSET = 2, SRC_SHORE = 3, SRC_INVERTING = 240 };
+
+struct Live {
+  bool ok = false;           // a recent reading from the GX device
+  bool demo = false;         // simulated data
+  uint32_t updatedMs = 0;    // millis() of the last message from the GX device
+  char error[120] = "";      // the last problem, in plain words
+  char portal[16] = "";      // the GX device's VRM portal id (from MQTT)
+
+  // ---- power now, kW
+  float solar = 0;           // all solar: MPPTs + PV inverters
+  float acIn = 0;            // grid / shore / generator (sum of phases)
+  float acLoad = 0;          // AC consumption (sum of phases)
+  float dcLoad = NAN;        // DC system loads (NAN when the system doesn't know)
+  float battery = 0;         // + charging, - discharging
+  float house = 0;           // all loads: acLoad + dcLoad (for history)
+
+  // ---- battery (system/0/Dc/Battery, or the battery monitor)
+  float soc = NAN;           // %
+  float battV = NAN;
+  float battA = NAN;         // + charging
+  float battTemp = NAN;      // C
+  float ttgMin = NAN;        // time to go, minutes (NAN when charging / unknown)
+  float consumedAh = NAN;    // since last full (negative, as Victron shows it)
+  float capacityAh = NAN;    // battery capacity, when the monitor reports it
+  char battName[28] = "";
+
+  // ---- solar
+  float solarToday = NAN;    // kWh, from the chargers' own daily history
+  float solarYesterday = NAN;
+  int nMppt = 0;
+  SolarCharger mppt[MAX_MPPT];
+
+  // ---- inverter/charger and AC input
+  int acSource = SRC_NONE;   // AcSource
+  bool acConnected = false;  // AC input present
+  float acInV = NAN, acInHz = NAN, acInA = NAN;
+  float acInLimit = NAN;     // input current limit, A
+  float acOutV = NAN, acOutHz = NAN;
+  int sysState = -1;         // system/0/SystemState/State
+  int invMode = -1;          // 1 charger only, 2 inverter only, 3 on, 4 off
+  char invName[28] = "";
+
+  // ---- tanks and temperatures
+  int nTanks = 0;
+  Tank tanks[MAX_TANKS];
+  int nTemps = 0;
+  TempSensor temps[MAX_TEMPS];
+
+  // ---- warnings: "Low battery", "Inverter overload"...; alarmLevel 1 warning, 2 alarm
+  char alarm[64] = "";
+  int alarmLevel = 0;
+};
+
+/** Thread-safe copy of the latest readings. */
+Live liveGet();
+void liveSet(const Live& v);
+
+/** Plain words for Victron's charger/system states ("Bulk", "Float", "Inverting"...). */
+const char* stateName(int state);
+/** "Shore", "Grid", "Generator", or "AC in". */
+const char* sourceName(int source);
+/** "Fresh water", "Waste water", "Diesel"... */
+const char* fluidName(int fluid);
