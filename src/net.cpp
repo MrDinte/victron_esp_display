@@ -153,6 +153,7 @@ static void load() {
   if (S.theme > 2) S.theme = 0;
   nvs_get_u8(h, "dimafter", &S.dimAfterMin);
   nvs_get_u8(h, "dimlevel", &S.dimLevel);
+  nvs_get_u8(h, "sleepafter", &S.sleepAfterMin);
   if (nvs_get_u8(h, "nightdim", &u8) == ESP_OK) S.nightDim = u8;
   nvs_get_u16(h, "nstart", &S.nightStart);
   nvs_get_u16(h, "nend", &S.nightEnd);
@@ -185,6 +186,7 @@ static void save() {
   nvs_set_u8(h, "theme", S.theme);
   nvs_set_u8(h, "dimafter", S.dimAfterMin);
   nvs_set_u8(h, "dimlevel", S.dimLevel);
+  nvs_set_u8(h, "sleepafter", S.sleepAfterMin);
   nvs_set_u8(h, "nightdim", S.nightDim ? 1 : 0);
   nvs_set_u16(h, "nstart", S.nightStart);
   nvs_set_u16(h, "nend", S.nightEnd);
@@ -211,6 +213,12 @@ void setPalette(uint8_t palette) {
 void setDimAfter(uint8_t minutes) {
   std::lock_guard<std::mutex> g(lock);
   S.dimAfterMin = minutes;
+  save();
+}
+
+void setSleepAfter(uint8_t minutes) {
+  std::lock_guard<std::mutex> g(lock);
+  S.sleepAfterMin = minutes;
   save();
 }
 
@@ -438,6 +446,11 @@ static std::string page(const std::string& message, bool good) {
     const std::string text = m == 0 ? "Never (always on)" : "After " + std::to_string(m) + (m == 1 ? " minute" : " minutes") + " without a touch";
     h += "<option value=" + std::to_string(m) + (s.dimAfterMin == m ? " selected" : "") + ">" + text + "</option>";
   }
+  h += "</select><label for=sleepafter>Turn the screen off (a touch or the knob wakes it)</label><select id=sleepafter name=sleepafter>";
+  for (uint8_t m : SLEEP_CHOICES) {
+    const std::string text = m == 0 ? "Never" : "After " + std::to_string(m) + " minutes without a touch";
+    h += "<option value=" + std::to_string(m) + (s.sleepAfterMin == m ? " selected" : "") + ">" + text + "</option>";
+  }
   char ns[16], ne[16];
   snprintf(ns, sizeof ns, "%02u:%02u", s.nightStart / 60, s.nightStart % 60);
   snprintf(ne, sizeof ne, "%02u:%02u", s.nightEnd / 60, s.nightEnd % 60);
@@ -638,6 +651,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
     if (hasField(body, "theme")) S.theme = (uint8_t)constrain(strtol(formField(body, "theme").c_str(), nullptr, 10), 0L, 2L);
     S.dimAfterMin = (uint8_t)constrain(dimAfter, 0L, 60L);
     S.dimLevel = (uint8_t)dimLevel;
+    if (hasField(body, "sleepafter")) S.sleepAfterMin = (uint8_t)constrain(strtol(formField(body, "sleepafter").c_str(), nullptr, 10), 0L, 120L);
     S.nightDim = nightDim;
     if (nightDim) S.nightStart = nStart, S.nightEnd = nEnd;
     if (hasField(body, "updurl")) {

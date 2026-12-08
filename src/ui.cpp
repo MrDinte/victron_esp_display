@@ -41,7 +41,7 @@ struct Link {
 };
 static Link lSolar, lAcIn, lAcLoad, lDcLoad;
 
-static lv_obj_t *iAddr, *iWifi, *iGx, *iSys, *iErr, *iUpd, *iVer, *resetLbl, *restartLbl, *palLbl, *themeLbl, *dimLbl;
+static lv_obj_t *iAddr, *iWifi, *iGx, *iSys, *iErr, *iUpd, *iVer, *resetLbl, *restartLbl, *palLbl, *themeLbl, *dimLbl, *sleepLbl;
 static uint32_t restartAskedAt = 0, installAskedAt = 0;
 static bool forceFull = true;
 
@@ -523,6 +523,21 @@ static void buildInfo(lv_obj_t* page) {
   lv_obj_set_style_radius(resetBtn, 21, 0);
   lv_obj_set_style_shadow_width(resetBtn, 0, 0);
   lv_obj_align(resetBtn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  lv_obj_t* sleepBtn = lv_btn_create(row2);
+  lv_obj_set_size(sleepBtn, 236, 42);
+  lv_obj_align(sleepBtn, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(sleepBtn, C_TILE, 0);
+  lv_obj_set_style_bg_color(sleepBtn, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_radius(sleepBtn, 21, 0);
+  lv_obj_set_style_shadow_width(sleepBtn, 0, 0);
+  sleepLbl = label(sleepBtn, &lv_font_montserrat_18, C_INK, "");
+  lv_obj_center(sleepLbl);
+  lv_obj_add_event_cb(sleepBtn, [](lv_event_t*) {
+    const uint8_t cur = net::settings().sleepAfterMin;
+    int i = 0;
+    while (i < 6 && SLEEP_CHOICES[i] != cur) i++;
+    net::setSleepAfter(SLEEP_CHOICES[(i + 1) % 6]);
+  }, LV_EVENT_CLICKED, nullptr);
   resetLbl = label(resetBtn, &lv_font_montserrat_18, C_WARN, "Reset all settings (hold 5 s)");
   lv_obj_center(resetLbl);
   lv_obj_add_event_cb(resetBtn, resetEvent, LV_EVENT_ALL, nullptr);
@@ -604,7 +619,9 @@ static void updateInfo(const Live& l, const Settings& s) {
     lv_label_set_text(restartLbl, LV_SYMBOL_REFRESH "  Restart");
   }
   if (s.dimAfterMin) lv_label_set_text_fmt(dimLbl, "Dim after %u min", s.dimAfterMin);
-  else lv_label_set_text(dimLbl, "Screen always on");
+  else lv_label_set_text(dimLbl, "Never dims");
+  if (s.sleepAfterMin) lv_label_set_text_fmt(sleepLbl, "Sleep after %u min", s.sleepAfterMin);
+  else lv_label_set_text(sleepLbl, "Never sleeps");
 
   // firmware updates
   const ota::Status os = ota::status();

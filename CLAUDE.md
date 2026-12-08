@@ -160,7 +160,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page; 0.3.1 screen sleeps (backlight off) after 10 min, both screens), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -254,9 +254,9 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - Fields: ssid, pass, link (0 local, 1 VRM), vrmUser, vrmToken, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
   Sydney), brightness 80, PIN salt/hash, acName (index into `AC_NAMES`: 0 AC (default) / 1 Shore / 2 Grid / 3 Generator / 4 as the GX says),
   lowSoc 20, celsius, palette, theme (0 dark, 1 light, 2 auto by night hours), dimAfterMin 5,
-  dimLevel 10, nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
+  dimLevel 10, sleepAfterMin 10 (backlight off; 0 = never; added 0.3.1), nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
 - NVS keys: ssid pass link vrmuser vrmtok host port muser mpass portal demo tz bright acname lowsoc celsius palette
-  theme dimafter dimlevel nightdim nstart nend psalt phash updurl.
+  theme dimafter dimlevel sleepafter nightdim nstart nend psalt phash updurl.
 - On the phone page, typing `-` as the MQTT password clears it; leaving it blank keeps the old one.
   The portal ID must be hex. The setup hotspot is `VicTouch-Setup` (192.168.4.1) and the hostname is `victouch`.
 - Web routes: `/` page, save, `/api/live` (JSON of `Live`, for scripts or Home Assistant),
@@ -344,6 +344,13 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   The real cause of phones being thrown off the hotspot was the old 2-second retry loop: every
   attempt scans all channels. It has another 2 goes every 2 minutes (`STA_RETRY_MS`), but only when
   no phone has been on the hotspot for 2 minutes, so a slow-starting router still gets picked up.
+
+### Screen sleep (0.3.1, owner: "add screen going to sleep after 10min")
+- `main.cpp` UI loop: dims after `dimAfterMin` (and overnight), then the backlight goes off after
+  `sleepAfterMin` without a touch (default 10, choices `SLEEP_CHOICES` 0/5/10/15/30/60), day or
+  night. A touch or a knob turn wakes it; that first touch/turn only wakes, it presses nothing.
+- Set on the phone page ("Turn the screen off"), the knob's This screen page and the 7" Settings
+  page (pill next to Reset). Screens updated from older versions get 10 min (NVS key missing).
 
 ### Fonts
 - `eh_num_76/56`: digits . - % : en dash and a few letters. `eh_icons_44/28`: Font Awesome 5 Free solid icons:

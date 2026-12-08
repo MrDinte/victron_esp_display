@@ -38,6 +38,7 @@ struct Settings {
   uint8_t theme = 0;            // 0 dark, 1 light, 2 auto (light by day, dark during the night hours below)
   uint8_t dimAfterMin = 5;      // dim after this many minutes without a touch; 0 = always on
   uint8_t dimLevel = 10;        // brightness when dimmed, %; 0 = backlight off
+  uint8_t sleepAfterMin = 10;   // backlight off after this many minutes without a touch; 0 = never
   bool nightDim = true;         // also dim overnight
   uint16_t nightStart = 20 * 60, nightEnd = 7 * 60;  // minutes after midnight
   std::string updateUrl;        // where to look for firmware updates ("" = the project's own site)
@@ -67,6 +68,8 @@ inline std::string vrmBroker(const std::string& portalId) {
 bool themeIsLight(const Settings& s);
 /** Timeout choices offered on screen and on the phone page (minutes; 0 = always on). */
 inline const uint8_t DIM_CHOICES[5] = {0, 1, 5, 15, 30};
+/** Sleep (backlight off) choices, minutes; 0 = never. */
+inline const uint8_t SLEEP_CHOICES[6] = {0, 5, 10, 15, 30, 60};
 
 namespace net {
 void begin();
@@ -99,6 +102,7 @@ void restart();
 void setPalette(uint8_t palette);
 void setTheme(uint8_t theme);
 void setDimAfter(uint8_t minutes);
+void setSleepAfter(uint8_t minutes);
 void setBrightness(uint8_t percent);
 /** Wi-Fi signal in dBm (e.g. -58), or 0 when not on Wi-Fi. */
 int wifiRssi();
