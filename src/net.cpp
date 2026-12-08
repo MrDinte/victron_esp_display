@@ -50,6 +50,16 @@ static constexpr uint32_t STA_RETRY_MS = 2 * 60 * 1000;
 static volatile int staTries = 0;
 static volatile bool staGaveUp = false;
 static volatile uint32_t staGaveUpMs = 0, phoneSeenMs = 0;
+// staHold: switching networks, don't reconnect on our own. staGen: bumped on every switch.
+static volatile bool staHold = false;
+static volatile uint32_t staGen = 0;
+// Changing Wi-Fi on the screen: look for networks, then try one before saving it.
+static std::vector<FoundWifi> found;
+static volatile bool scanRequested = false, scanning = false;
+static volatile bool joinRequested = false, joining = false;
+static volatile uint8_t joinSt = (uint8_t)Join::Idle, joinReason = 0;
+static std::string joinSsid, joinPass;
+static uint32_t joinStartMs = 0;
 static char ipStr[16] = "";
 static uint32_t staStartMs = 0, connectedSinceMs = 0;
 static std::vector<std::string> networks;
@@ -860,7 +870,7 @@ static void scan() {
   wifi_scan_config_t sc = {};
   // may be refused while a connection attempt is under way: try a few times
   bool ok = false;
-  for (int i = 0; i < 4 && !ok; i++) {
+  for (int i = 0; i < 8 && !ok; i++) {
     ok = esp_wifi_scan_start(&sc, true) == ESP_OK;
     if (!ok) vTaskDelay(pdMS_TO_TICKS(700));
   }
@@ -868,12 +878,37 @@ static void scan() {
   uint16_t n = 20;
   wifi_ap_record_t recs[20];
   esp_wifi_scan_get_ap_records(&n, recs);
-  std::lock_guard<std::mutex> g(lock);
-  networks.clear();
+  std::vector<FoundWifi> f;
   for (int i = 0; i < n; i++) {
     const std::string s((const char*)recs[i].ssid);
-    if (!s.empty() && std::find(networks.begin(), networks.end(), s) == networks.end()) networks.push_back(s);
+    if (s.empty()) continue;
+    auto same = std::find_if(f.begin(), f.end(), [&](const FoundWifi& w) { return w.ssid == s; });
+    if (same == f.end()) f.push_back({s, recs[i].rssi, recs[i].authmode == WIFI_AUTH_OPEN});
+    else if (recs[i].rssi > same->rssi) same->rssi = recs[i].rssi;
   }
+  std::sort(f.begin(), f.end(), [](const FoundWifi& a, const FoundWifi& b) { return a.rssi > b.rssi; });
+  std::lock_guard<std::mutex> g(lock);
+  networks.clear();
+  for (const auto& w : f) networks.push_back(w.ssid);
+  found = std::move(f);
+}
+
+/** Leave the current network (if any) and start joining another: 2 goes, as always. */
+static void switchSta(const std::string& ssid, const std::string& pass) {
+  staHold = true;
+  staGen = staGen + 1;
+  esp_wifi_disconnect();
+  haveIp = false;
+  vTaskDelay(pdMS_TO_TICKS(300));
+  wifi_config_t c = {};
+  snprintf((char*)c.sta.ssid, sizeof c.sta.ssid, "%s", ssid.c_str());
+  snprintf((char*)c.sta.password, sizeof c.sta.password, "%s", pass.c_str());
+  esp_wifi_set_config(WIFI_IF_STA, &c);
+  staGaveUp = false;
+  staTries = 1;
+  staStartMs = millis();
+  staHold = false;
+  esp_wifi_connect();
 }
 
 static void startAP(bool noWifi) {
@@ -920,6 +955,14 @@ static std::string plainQuotes(const std::string& in) {
   return o;
 }
 
+static bool badPassReason(uint8_t r) {
+  return r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT || r == WIFI_REASON_AUTH_FAIL ||
+         r == WIFI_REASON_MIC_FAILURE;
+}
+static bool refusedReason(uint8_t r) {
+  return r == WIFI_REASON_ASSOC_FAIL || r == WIFI_REASON_CONNECTION_FAIL || r == WIFI_REASON_AUTH_EXPIRE;
+}
+
 std::string wifiProblem(bool brief) {
   const uint8_t r = lastReason;
   std::string ssid;
@@ -938,12 +981,36 @@ std::string wifiProblem(bool brief) {
     ssid = ssid.substr(0, cut) + "...";
   }
   if (noApReason(r)) return brief ? "Can't find " + ssid : "Can't find Wi-Fi \"" + ssid + "\"";
-  if (r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT || r == WIFI_REASON_AUTH_FAIL ||
-      r == WIFI_REASON_MIC_FAILURE)
-    return "Wrong Wi-Fi password";
-  if (r == WIFI_REASON_ASSOC_FAIL || r == WIFI_REASON_CONNECTION_FAIL || r == WIFI_REASON_AUTH_EXPIRE)
-    return brief ? ssid + " won't let it join" : "\"" + ssid + "\" won't let the screen join";
+  if (badPassReason(r)) return "Wrong Wi-Fi password";
+  if (refusedReason(r)) return brief ? ssid + " won't let it join" : "\"" + ssid + "\" won't let the screen join";
   return "";  // other reasons: "Joining Wi-Fi..." as before
+}
+
+void scanWifi() {
+  scanning = true;
+  scanRequested = true;
+}
+bool wifiScanning() { return scanning; }
+std::vector<FoundWifi> foundWifi() {
+  std::lock_guard<std::mutex> g(lock);
+  return found;
+}
+void joinWifi(const std::string& ssid, const std::string& pass) {
+  {
+    std::lock_guard<std::mutex> g(lock);
+    joinSsid = ssid;
+    joinPass = pass;
+  }
+  joinSt = (uint8_t)Join::Trying;
+  joinRequested = true;
+}
+Join joinState() { return (Join)joinSt; }
+std::string joinProblem() {
+  const uint8_t r = joinReason;
+  if (noApReason(r)) return "Can't find that Wi-Fi";
+  if (badPassReason(r)) return "Wrong password";
+  if (refusedReason(r)) return "That Wi-Fi won't let it join";
+  return "That Wi-Fi didn't answer";
 }
 
 static void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
@@ -961,17 +1028,20 @@ static void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
       staTries = 0;
     }
     haveIp = false;
-    if (settings().ssid.empty() || staGaveUp) {
-      // nothing to join, or already stopped trying
+    if ((settings().ssid.empty() && !joining) || staGaveUp || staHold) {
+      // nothing to join, already stopped trying, or switching networks
     } else if (staTries >= STA_TRIES) {
       // stop here, so the setup hotspot stays steady for as long as a phone needs it
       staGaveUp = true;
       staGaveUpMs = millis();
       ESP_LOGW(TAG, "stopped trying the saved Wi-Fi after %d goes", STA_TRIES);
     } else {
+      const uint32_t gen = staGen;
       vTaskDelay(pdMS_TO_TICKS(2000));
-      staTries = staTries + 1;
-      esp_wifi_connect();
+      if (gen == staGen && !staHold && !staGaveUp) {  // not switched to another network meanwhile
+        staTries = staTries + 1;
+        esp_wifi_connect();
+      }
     }
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     auto* e = (ip_event_got_ip_t*)data;
@@ -992,11 +1062,59 @@ static void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
 
 static void watchTask(void*) {
   for (;;) {
+    // "Change Wi-Fi" on the screen: look for networks, or try the one picked
+    if (scanRequested) {
+      scanRequested = false;
+      scan();
+      scanning = false;
+    }
+    if (joinRequested) {
+      joinRequested = false;
+      std::string ssid, pass;
+      {
+        std::lock_guard<std::mutex> g(lock);
+        ssid = joinSsid;
+        pass = joinPass;
+      }
+      ESP_LOGI(TAG, "trying Wi-Fi \"%s\" from the screen", ssid.c_str());
+      joining = true;
+      joinStartMs = millis();
+      lastReason = 0;
+      switchSta(ssid, pass);
+    }
+    if (joining) {
+      wifi_ap_record_t info;
+      std::string want;
+      {
+        std::lock_guard<std::mutex> g(lock);
+        want = joinSsid;
+      }
+      if (haveIp && esp_wifi_sta_get_ap_info(&info) == ESP_OK && want == (const char*)info.ssid) {
+        // joined: now it's worth saving
+        {
+          std::lock_guard<std::mutex> g(lock);
+          S.ssid = joinSsid;
+          S.pass = joinPass;
+          save();
+        }
+        joining = false;
+        apBecauseNoWifi = false;
+        joinSt = (uint8_t)Join::Joined;
+        ESP_LOGI(TAG, "joined \"%s\" and saved it", want.c_str());
+      } else if (staGaveUp || millis() - joinStartMs > 40000) {
+        joinReason = lastReason;
+        joining = false;
+        joinSt = (uint8_t)Join::Failed;
+        ESP_LOGW(TAG, "couldn't join \"%s\" (reason %u), back to the saved Wi-Fi", want.c_str(), (unsigned)joinReason);
+        const Settings back = settings();
+        if (!back.ssid.empty()) switchSta(back.ssid, back.pass);
+      }
+    }
     const Settings s = settings();
     // Can't find the network? If one nearby has the same name apart from the apostrophes
     // (an iPhone's "Tim’s iPhone" typed as "Tim's iPhone"), use that one.
     static std::string quoteChecked;
-    if (!haveIp && !s.ssid.empty() && noApReason(lastReason) && quoteChecked != s.ssid &&
+    if (!joining && !haveIp && !s.ssid.empty() && noApReason(lastReason) && quoteChecked != s.ssid &&
         (staGaveUp || millis() - staStartMs > 15000)) {
       quoteChecked = s.ssid;
       scan();
@@ -1023,7 +1141,7 @@ static void watchTask(void*) {
       }
     }
     // Stopped trying (or no luck for 45 s): open the setup hotspot, so it can be fixed from a phone.
-    if (!haveIp && !ap && !s.ssid.empty() && (staGaveUp || millis() - staStartMs > 45000)) {
+    if (!joining && !haveIp && !ap && !s.ssid.empty() && (staGaveUp || millis() - staStartMs > 45000)) {
       scan();
       startAP(false);
     }
@@ -1046,7 +1164,7 @@ static void watchTask(void*) {
     }
     // Stopped trying the saved Wi-Fi: have another 2 goes now and then, so the screen comes back
     // by itself when the router was only slow to start. Never while someone is using the hotspot.
-    if (staGaveUp && !haveIp && !s.ssid.empty() && millis() - staGaveUpMs > STA_RETRY_MS &&
+    if (!joining && staGaveUp && !haveIp && !s.ssid.empty() && millis() - staGaveUpMs > STA_RETRY_MS &&
         millis() - phoneSeenMs > STA_RETRY_MS) {
       ESP_LOGI(TAG, "trying the saved Wi-Fi again");
       staGaveUp = false;
@@ -1104,7 +1222,7 @@ void begin() {
 
   startHttp();
   xTaskCreate(dnsTask, "dns", 3072, nullptr, 2, nullptr);
-  xTaskCreate(watchTask, "netwatch", 3072, nullptr, 1, nullptr);
+  xTaskCreate(watchTask, "netwatch", 5120, nullptr, 1, nullptr);
 }
 
 }  // namespace net

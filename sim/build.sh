@@ -9,7 +9,7 @@ LV=../.pio/libdeps/waveshare_7b/lvgl
 BOARD=${BOARD:-7b}
 mkdir -p build/lvgl build/app-$BOARD
 VER=$(sed -n 's/.*-DEH_VERSION=\\"\([^\\]*\)\\".*/\1/p' ../platformio.ini | head -1)
-FLAGS="-O1 -DLV_CONF_INCLUDE_SIMPLE -DEH_VERSION=\"$VER\" -I. -I$LV -I$LV/src -I../src"
+FLAGS="-O1 -DGC_SIM -DLV_CONF_INCLUDE_SIMPLE -DEH_VERSION=\"$VER\" -I. -I$LV -I$LV/src -I../src"
 # LVGL objects are reused between builds; a change to include/lv_conf.h rebuilds them.
 CONF=$(md5sum ../include/lv_conf.h | cut -c1-8)
 for f in $(find $LV/src -name '*.c'); do

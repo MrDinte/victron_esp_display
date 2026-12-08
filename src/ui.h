@@ -13,4 +13,8 @@ void knob(int clicks);
 void rebuild();
 /** Choose the History range in days (1, 7 or 30); used by the PC renderer. */
 void setRanges(int history);
+#ifdef GC_SIM
+/** PC renderer: show the on-screen Wi-Fi picker (0 off, 1 list, 2 password, 3 name, 4 joining). */
+void simWifiPicker(int view, int keyPage, const char* picked, const char* typed);
+#endif
 }  // namespace ui

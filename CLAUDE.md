@@ -142,7 +142,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -163,7 +163,7 @@ Done:
      SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
    - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
    - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
-4. Ideas not done yet: alarms page, switching the inverter mode from the screen (would need `W/`
+4. Ideas not done yet: on-screen Wi-Fi picker for the 7" (the knob has it), alarms page, switching the inverter mode from the screen (would need `W/`
    topics, deliberately read-only for now), local MQTT over TLS (port 8883, for the "Secured"
    profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
    to save the van's mobile data.
@@ -292,6 +292,17 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   hotspot stays open while a phone is on it and closes 10 minutes after the last one leaves; the
   Close button shows the minutes left. The overlay and the phone page tell people to stay on
   the hotspot when the phone says it has no internet.
+- **Change Wi-Fi on the screen itself, no phone** (0.2.2, knob only; owner: "i want to be able to change
+  wifi on device no matter how clunky", "make font larger", "i dont want to use my phone"). Settings →
+  Change Wi-Fi, or "Choose Wi-Fi" on the Now page while the hotspot is up. A list of nearby networks
+  (22 px text; the knob scrolls it; current one ticked), then a keyboard for the password: 4 pages
+  (abc, ABC, 123, #+=) of 7 big keys a row, alphabetical because a 10-key QWERTY row is too small on
+  the round screen; the knob flips the page. The password shows in plain text, the end of it when
+  long. Rows "Look again", "Type a name" (hidden network) and "Use a phone" (the old hotspot + QR).
+  `net::joinWifi()` tries the network first and saves it only once joined; if it fails ("Wrong
+  password", "Can't find that Wi-Fi") the screen goes back to the old Wi-Fi and offers Try again
+  (typed text kept). The knob has no push button, so everything is tapped. Preview:
+  `SIM_WIFIPICK=1..4` (`sim/render_round.sh`). The 7" doesn't have it yet.
 - Saved Wi-Fi not found (owner: "if you cant find old wifi its stops trying to reconnect after 2 goes
   and allows you as much time as you want to find new wifi", 0.2.1, both screens, `net.cpp`): the
   screen tries the saved Wi-Fi twice (`STA_TRIES`), then stops and opens the setup hotspot at once.

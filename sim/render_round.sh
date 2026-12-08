@@ -11,6 +11,12 @@ SIM_LIGHT=1 ./build/render_round day now out/round-light.raw
 SIM_PALETTE=1 ./build/render_round day now out/round-sunset.raw
 SIM_AP=1 ./build/render_round setup now out/round-setup.raw
 SIM_HOTSPOT=1 ./build/render_round day settings out/round-hotspot.raw
+# Change Wi-Fi on the screen: list, password keyboard (letters, 123), joining, wrong password
+SIM_WIFIPICK=1 ./build/render_round day settings out/round-wifi-list.raw
+SIM_WIFIPICK=2 SIM_TYPED=sunny-day-42 ./build/render_round day settings out/round-wifi-pass.raw
+SIM_WIFIPICK=2 SIM_KEYPAGE=2 ./build/render_round day settings out/round-wifi-num.raw
+SIM_WIFIPICK=4 SIM_JOIN=1 ./build/render_round day settings out/round-wifi-join.raw
+SIM_WIFIPICK=4 SIM_JOIN=3 ./build/render_round day settings out/round-wifi-fail.raw
 python3 - <<'PY'
 import glob
 from PIL import Image, ImageDraw

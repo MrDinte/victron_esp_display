@@ -118,6 +118,16 @@ void closeSetupHotspot() { simHotspot = false; }
 bool setupHotspotByHand() { return simHotspot; }
 bool setupHotspotReady() { return simHotspot && !std::getenv("SIM_HOTSPOT_STARTING"); }
 int setupHotspotMinutesLeft() { return simHotspot ? 10 : 0; }
+void scanWifi() {}
+bool wifiScanning() { return std::getenv("SIM_WIFISCANNING") != nullptr; }
+std::vector<FoundWifi> foundWifi() {
+  return {{"CamperWiFi", -48, false}, {"Telstra-5G-8A21", -61, false}, {"Caravan Park Guest", -70, true},
+          {"NETGEAR42", -77, false}, {"Tim's iPhone", -80, false}};
+}
+void joinWifi(const std::string&, const std::string&) {}
+// SIM_JOIN=1 trying, 2 joined, 3 failed
+Join joinState() { return std::getenv("SIM_JOIN") ? (Join)atoi(std::getenv("SIM_JOIN")) : Join::Trying; }
+std::string joinProblem() { return "Wrong password"; }
 }  // namespace net
 
 namespace ota {
@@ -270,6 +280,12 @@ int main(int argc, char** argv) {
     if (!strcmp(argv[2], "history30")) ui::showPage(6), ui::setRanges(30);
 #endif
   }
+#ifdef GC_KNOB18
+  // SIM_WIFIPICK=<view 1 list, 2 password, 3 name, 4 joining>, SIM_KEYPAGE, SIM_TYPED
+  if (getenv("SIM_WIFIPICK"))
+    ui::simWifiPicker(atoi(getenv("SIM_WIFIPICK")), getenv("SIM_KEYPAGE") ? atoi(getenv("SIM_KEYPAGE")) : 0, "CamperWiFi",
+                      getenv("SIM_TYPED") ? getenv("SIM_TYPED") : "");
+#endif
   ui::update();
   for (int i = 0; i < 30; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   ui::update();
