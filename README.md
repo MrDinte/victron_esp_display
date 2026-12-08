@@ -1,9 +1,10 @@
 # VicTouch: a Victron dashboard for Waveshare ESP32-S3 screens
 
 A touch-screen dashboard for a Victron system: a campervan, caravan, boat, or an
-off-grid or home system. It runs on two Waveshare screens:
+off-grid or home system. It runs on three Waveshare screens:
 
 - **7"**: [ESP32-S3-Touch-LCD-7B](https://www.waveshare.com/esp32-s3-touch-lcd-7b.htm) (1024×600, touch)
+- **4.3"**: [ESP32-S3-Touch-LCD-4.3](https://www.waveshare.com/esp32-s3-touch-lcd-4.3.htm) (800×480, touch; the 7" pages, scaled. Its backlight can't be dimmed, only switched off)
 - **Round knob**: [ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/esp32-s3-knob-touch-lcd-1.8.htm) (360×360, touch and a rotary knob; also the black-case 1.8B)
 
 It reads your **GX device** (Cerbo GX, Ekrano GX, Venus GX, or a Raspberry Pi running
@@ -15,6 +16,8 @@ Venus OS) over **MQTT**, in one of two ways:
 
 ![7-inch screen](docs/images/screen-7b.png)
 
+![4.3-inch screen](docs/images/screen-43.png)
+
 ![Round knob screen](docs/images/screen-knob18.png)
 
 ## What it shows
@@ -24,7 +27,7 @@ Venus OS) over **MQTT**, in one of two ways:
 - **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks & temperatures**: fresh/grey/black water, fuel, LPG, plus temperature and humidity sensors
-- **Today** and **History** (7"): energy in and out today, the last 24 hours, and 7 or 30 days
+- **Today** and **History** (7" and 4.3"): energy in and out today, the last 24 hours, and 7 or 30 days
 - **Settings**: colours, theme, dimming, firmware updates
 
 The AC input is called **AC** on the screen. On the phone settings page you can call it
@@ -52,7 +55,7 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
 2. **Install the firmware over USB** from the install page:
    **https://mrdinte.github.io/victron_touch_esp32_s3/** (use Chrome or Edge on a computer).
 3. **Set it up from your phone:**
-   - Join the Wi-Fi **VicTouch-Setup** (the 7" shows a QR code for it). The settings page
+   - Join the Wi-Fi **VicTouch-Setup** (the 7" and 4.3" show a QR code for it). The settings page
      opens; if not, go to http://192.168.4.1.
    - Choose your Wi-Fi, enter the GX device's IP address and Save. The screen finds the
      GX device by itself.
@@ -64,7 +67,7 @@ with a JSON feed at `/api/live` for scripts or Home Assistant.
 ## Updates
 
 After the first USB install, updates come over Wi-Fi. The screen checks at start-up and
-twice a day; when a new version is out, a red dot appears on the 7" settings button. It
+every hour; when a new version is out, a red dot appears on the settings button. It
 **never installs by itself**: tap Firmware on the Settings page (or Install on the phone
 page) to update. Every update is signed, and the screen refuses anything not signed with
 the project's key. If a new version fails to start, the screen rolls back to the old one.
@@ -76,6 +79,9 @@ the project's key. If a new version fails to start, the screen rolls back to the
   pio run -e waveshare_7b
   ```
   ```bash
+  pio run -e waveshare_43
+  ```
+  ```bash
   pio run -e knob18
   ```
 - **PC preview** (renders every page to `sim/out/*.png` with the real UI code, no hardware):
@@ -83,10 +89,13 @@ the project's key. If a new version fails to start, the screen rolls back to the
   sh sim/build.sh && sh sim/render.sh
   ```
   ```bash
+  BOARD=43 sh sim/build.sh && sh sim/render43.sh
+  ```
+  ```bash
   BOARD=knob18 sh sim/build.sh && sh sim/render_round.sh
   ```
 - **Releases:** raise `EH_VERSION` in `platformio.ini` and push to `main`. GitHub Actions
-  builds both screens, signs them with the `SIGNING_KEY` secret and publishes `docs/`
+  builds all screens, signs them with the `SIGNING_KEY` secret and publishes `docs/`
   (install page, firmware, `ota.json`) to GitHub Pages. To do it by hand:
   ```bash
   sh tools/package.sh

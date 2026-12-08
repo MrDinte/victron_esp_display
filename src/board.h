@@ -1,6 +1,8 @@
-// The screen hardware. Two boards share this interface:
+// The screen hardware. Three boards share this interface:
 //  - board.cpp: Waveshare ESP32-S3-Touch-LCD-7B: 1024x600 RGB panel, GT911 touch and the
 //    on-board I2C "IO extension" chip (backlight, LCD power, touch reset, SD select).
+//    Also (GC_43) the Waveshare ESP32-S3-Touch-LCD-4.3: 800x480 RGB panel, GT911 touch and a
+//    CH422G I2C expander; same pins, but its backlight is only on or off (no dimming).
 //  - board_knob.cpp: Waveshare ESP32-S3-Knob-Touch-LCD-1.8 / 1.8B: 360x360 round ST77916
 //    panel over QSPI, CST816 touch, rotary knob.
 #pragma once

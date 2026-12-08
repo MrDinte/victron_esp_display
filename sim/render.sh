@@ -15,7 +15,7 @@ for p in 1 2 3; do SIM_PALETTE=$p ./build/render day now out/palette$p.raw; SIM_
 python3 - <<'PY'
 import glob, struct
 from PIL import Image
-for f in [g for g in glob.glob('out/*.raw') if not g.startswith('out/round-')]:
+for f in [g for g in glob.glob('out/*.raw') if not g.startswith(('out/round-', 'out/43-'))]:
     d = open(f, 'rb').read()
     im = Image.new('RGB', (1024, 600))
     px = im.load()

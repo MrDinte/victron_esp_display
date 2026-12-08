@@ -20,6 +20,17 @@ static constexpr gpio_num_t PIN_SDA = GPIO_NUM_8;
 static constexpr gpio_num_t PIN_SCL = GPIO_NUM_9;
 static constexpr gpio_num_t PIN_TOUCH_INT = GPIO_NUM_4;
 
+#ifdef GC_43
+// 4.3": CH422G expander. Its "registers" are I2C addresses: 0x24 takes the mode byte
+// (0x01 = IO0-7 are outputs), 0x38 the output levels. From Waveshare's 4.3 demo.
+static constexpr uint8_t EXP_ADDR = 0x24;     // mode (WR_SET)
+static constexpr uint8_t EXP_OUT_ADDR = 0x38;  // output levels (WR_IO)
+static constexpr uint8_t EXIO_TOUCH_RST = 1;
+static constexpr uint8_t EXIO_BACKLIGHT = 2;  // on/off only
+static constexpr uint8_t EXIO_LCD_RST = 3;
+static constexpr uint8_t EXIO_SD_CS = 4;
+static constexpr uint8_t EXIO_USB_SEL = 5;  // low = USB, high = CAN
+#else
 // IO extension (Waveshare I2C expander at 0x24). Confirmed on a real 7B:
 // the backlight comes on with this register layout.
 static constexpr uint8_t EXP_ADDR = 0x24;
@@ -31,6 +42,7 @@ static constexpr uint8_t EXIO_BACKLIGHT = 2;
 static constexpr uint8_t EXIO_SD_CS = 4;
 static constexpr uint8_t EXIO_USB_SEL = 5;  // low = USB, high = CAN
 static constexpr uint8_t EXIO_LCD_VDD = 6;
+#endif
 
 static constexpr uint8_t GT911_ADDR_A = 0x5D, GT911_ADDR_B = 0x14;
 
@@ -40,8 +52,8 @@ static bool expander_ok = false, touch_ok = false;
 static uint8_t gtAddr = GT911_ADDR_A;
 
 bool expanderFound() { return expander_ok; }
-int knobTurns() { return 0; }  // no knob on the 7"
-float batteryVolts() { return NAN; }  // no battery on the 7"
+int knobTurns() { return 0; }  // no knob on the 7" or 4.3"
+float batteryVolts() { return NAN; }  // no battery either
 bool touchFound() { return touch_ok; }
 
 // ---- I2C helpers -------------------------------------------------------------
@@ -59,21 +71,28 @@ static bool i2cProbe(uint8_t addr) {
   return r == ESP_OK;
 }
 
+#ifdef GC_43
+static void expOutputs() { i2cWrite(EXP_OUT_ADDR, &outputs, 1); }
+#else
 static bool expWrite(uint8_t reg, uint8_t value) {
   const uint8_t d[2] = {reg, value};
   return i2cWrite(EXP_ADDR, d, 2);
 }
+static void expOutputs() { expWrite(REG_OUTPUT, outputs); }
+#endif
 
 static void expPin(uint8_t pin, bool high) {
   if (high) outputs |= (1u << pin);
   else outputs &= ~(1u << pin);
-  expWrite(REG_OUTPUT, outputs);
+  expOutputs();
 }
 
 void setBrightness(uint8_t percent) {
   if (percent > 100) percent = 100;
+#ifndef GC_43  // the 4.3" backlight can only be switched on or off
   const uint8_t duty = (uint8_t)((percent > 97 ? 97 : percent) * 255 / 100);
   expWrite(REG_PWM, duty);
+#endif
   expPin(EXIO_BACKLIGHT, percent > 0);
 }
 
@@ -126,16 +145,27 @@ bool touch(uint16_t* x, uint16_t* y) {
 static bool startPanel() {
   esp_lcd_rgb_panel_config_t cfg = {};
   cfg.clk_src = LCD_CLK_SRC_DEFAULT;
-  // 1024x600 timing used by Espressif for Waveshare's 1024x600 RGB panels.
-  cfg.timings.pclk_hz = 21 * 1000 * 1000;
   cfg.timings.h_res = SCREEN_W;
   cfg.timings.v_res = SCREEN_H;
+#ifdef GC_43
+  // 800x480 timing from Waveshare's ESP32-S3-Touch-LCD-4.3 demo
+  cfg.timings.pclk_hz = 16 * 1000 * 1000;
+  cfg.timings.hsync_pulse_width = 4;
+  cfg.timings.hsync_back_porch = 8;
+  cfg.timings.hsync_front_porch = 8;
+  cfg.timings.vsync_pulse_width = 4;
+  cfg.timings.vsync_back_porch = 8;
+  cfg.timings.vsync_front_porch = 8;
+#else
+  // 1024x600 timing used by Espressif for Waveshare's 1024x600 RGB panels.
+  cfg.timings.pclk_hz = 21 * 1000 * 1000;
   cfg.timings.hsync_pulse_width = 24;
   cfg.timings.hsync_back_porch = 160;
   cfg.timings.hsync_front_porch = 160;
   cfg.timings.vsync_pulse_width = 2;
   cfg.timings.vsync_back_porch = 23;
   cfg.timings.vsync_front_porch = 12;
+#endif
   cfg.timings.flags.pclk_active_neg = 1;
   cfg.data_width = 16;
   cfg.bits_per_pixel = 16;
@@ -186,13 +216,27 @@ bool begin() {
 
   // All expander pins outputs. LCD power on, backlight off for now, touch in
   // reset, SD deselected, USB (not CAN) on the USB port.
+#ifdef GC_43
+  const uint8_t mode = 0x01;  // IO0-7 outputs
+  i2cWrite(EXP_ADDR, &mode, 1);
+  outputs = 0xFF;
+  outputs &= ~(1u << EXIO_USB_SEL);
+  outputs &= ~(1u << EXIO_BACKLIGHT);
+  outputs &= ~(1u << EXIO_TOUCH_RST);
+  outputs &= ~(1u << EXIO_LCD_RST);  // panel reset pulse
+  expOutputs();
+  vTaskDelay(pdMS_TO_TICKS(10));
+  expPin(EXIO_LCD_RST, true);
+  vTaskDelay(pdMS_TO_TICKS(100));
+#else
   expWrite(REG_MODE, 0xFF);
   outputs = 0xFF;
   outputs &= ~(1u << EXIO_USB_SEL);
   outputs &= ~(1u << EXIO_BACKLIGHT);
   outputs &= ~(1u << EXIO_TOUCH_RST);
-  expWrite(REG_OUTPUT, outputs);
+  expOutputs();
   expWrite(REG_PWM, 0);
+#endif
 
   // GT911 takes address 0x5D when INT is low as reset is released.
   gpio_set_direction(PIN_TOUCH_INT, GPIO_MODE_OUTPUT);

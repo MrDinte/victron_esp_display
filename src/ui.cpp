@@ -10,6 +10,7 @@
 
 #include "ui_common.h"
 #include "victron.h"
+#include "ui_scale.h"  // last: scales the 7" layout for the 4.3"
 
 #ifndef EH_VERSION
 #define EH_VERSION "0.0.0"
@@ -34,8 +35,9 @@ static lv_obj_t *hubRing, *hubPct, *hubPctUnit, *hubPower, *hubState, *invLine;
 static lv_obj_t *setupBox, *setupQr, *setupTitle, *setupSteps;
 
 struct Link {
-  lv_point_t pts[2];
-  lv_obj_t *line, *dot[3];
+  lv_point_t pts[2];   // 7" pixels, for the moving dots
+  lv_point_t line[2];  // the same in real pixels, for the line
+  lv_obj_t *lineObj, *dot[3];
   int dir = 0;            // +1 node -> hub, -1 hub -> node, 0 idle
   uint32_t periodMs = 0;
 };
@@ -82,7 +84,7 @@ static void buildBars(lv_obj_t* scr) {
 
   lv_obj_t* bot = plain(scr);
   lv_obj_set_size(bot, W, BOT_H);
-  lv_obj_set_pos(bot, 0, board::SCREEN_H - BOT_H);
+  lv_obj_set_pos(bot, 0, H - BOT_H);
   statusPill = lv_obj_create(bot);
   lv_obj_remove_style_all(statusPill);
   lv_obj_set_style_radius(statusPill, 22, 0);
@@ -173,11 +175,12 @@ static void buildLink(lv_obj_t* parent, Link& k, int nx, int ny, lv_color_t colo
   k.pts[1] = {(lv_coord_t)(HUB_X - ux * (RING_D / 2 + 10)), (lv_coord_t)(HUB_Y - uy * (RING_D / 2 + 10))};
   k.dir = 0;
   k.periodMs = 0;
-  k.line = lv_line_create(parent);
-  lv_line_set_points(k.line, k.pts, 2);
-  lv_obj_set_style_line_width(k.line, 4, 0);
-  lv_obj_set_style_line_color(k.line, C_FAINT, 0);
-  lv_obj_set_style_line_rounded(k.line, true, 0);
+  for (int i = 0; i < 2; i++) k.line[i] = {px(k.pts[i].x), px(k.pts[i].y)};
+  k.lineObj = lv_line_create(parent);
+  lv_line_set_points(k.lineObj, k.line, 2);
+  lv_obj_set_style_line_width(k.lineObj, 4, 0);
+  lv_obj_set_style_line_color(k.lineObj, C_FAINT, 0);
+  lv_obj_set_style_line_rounded(k.lineObj, true, 0);
   for (int i = 0; i < 3; i++) {
     k.dot[i] = lv_obj_create(parent);
     lv_obj_remove_style_all(k.dot[i]);
@@ -376,7 +379,7 @@ static void updateSetup(const Settings& s) {
                           "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "# (or scan the code).\n"
                           "2.  The settings page opens. If it doesn't, go to #%s 192.168.4.1#\n"
                           "3.  Pick your Wi-Fi, enter your GX device's IP address (or your VRM details) and Save.\n\n"
-                          "No GX device to hand? Tick #%s Show demo data instead# to try it.",
+                          "To try it without a GX device, tick #%s Show demo data instead#.",
                           ink, ink, ink);
   } else {
     lv_label_set_text(setupTitle, "Almost there");
@@ -574,7 +577,9 @@ void create() {
   update();
 }
 
-static int currentPage() { return constrain((int)((lv_obj_get_scroll_x(tiles) + W / 2) / W), 0, PAGES - 1); }
+static int currentPage() {  // scroll positions are real pixels
+  return constrain((int)((lv_obj_get_scroll_x(tiles) + board::SCREEN_W / 2) / board::SCREEN_W), 0, PAGES - 1);
+}
 
 void rebuild() {
   const int page = currentPage();
