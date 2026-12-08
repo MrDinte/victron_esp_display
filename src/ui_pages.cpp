@@ -518,9 +518,11 @@ void updateAc(const Live& l, bool) {
 static constexpr int TANK_BAR_H = 300;
 static lv_obj_t *tkBox[MAX_TANKS], *tkFill[MAX_TANKS], *tkIcon[MAX_TANKS], *tkPct[MAX_TANKS], *tkName[MAX_TANKS], *tkLeft[MAX_TANKS];
 static lv_obj_t* tkNone;
+static int tkPlaced = -1;  // how many tanks the bars are centred for
 
 void buildTanks(lv_obj_t* page) {
   pageTitle(page, "Tanks");
+  tkPlaced = -1;
   const int cw = (W - 64) / MAX_TANKS;
   for (int i = 0; i < MAX_TANKS; i++) {
     tkBox[i] = plain(page);
@@ -556,7 +558,14 @@ void buildTanks(lv_obj_t* page) {
 
 void updateTanks(const Live& l, bool) {
   const bool ok = fresh(l);
-  const int nt = ok ? l.nTanks : 0;
+  const int nt = ok ? std::min(l.nTanks, MAX_TANKS) : 0;
+  // centre the bars on the page: each column is a bar plus its numbers on the right
+  if (nt != tkPlaced) {
+    tkPlaced = nt;
+    const int cw = (W - 64) / MAX_TANKS, colW = 150;
+    const int x0 = (W - (nt - 1) * cw - colW) / 2;
+    for (int i = 0; i < nt; i++) lv_obj_set_x(tkBox[i], x0 + i * cw);
+  }
   for (int i = 0; i < MAX_TANKS; i++) {
     if (i >= nt) {
       lv_obj_add_flag(tkBox[i], LV_OBJ_FLAG_HIDDEN);

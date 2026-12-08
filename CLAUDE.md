@@ -165,6 +165,10 @@ sim/render_round.sh                     # knob
 
 ## Gotchas
 
+- **`Live` is 1.6 KB** (since 0.3.0's switches). Never put one, or a `Live()` temporary, on a small task stack:
+  0.3.0-0.4.0 restarted the knob as soon as Wi-Fi came up (victron task, 6 KB stack, frame 3.9 KB), and
+  every OTA to those versions rolled back ("update looping"). Use `clearLive()` and static/heap copies; the
+  victron task has 8 KB. Check frames with `-fstack-usage` (compile_commands.json in `.pio/build/<env>`).
 - Internal RAM is tight on the 7" (RGB panel frame buffers). Big buffers go to PSRAM
   (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`). The MQTT store is in PSRAM.
 - The eh_num_* fonts contain digits, `.`, `-`, `%`, `:`, en dash and a few letters only.
@@ -192,7 +196,9 @@ Done:
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
 - [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page; 0.3.1 screen sleeps (backlight off) after 10 min, both screens; 0.3.2 hourly update checks, red dot on the knob; 0.4.0 the knob's
-  Controls, Sensors, Now gauges and on-screen Wi-Fi picker on the 7" and 4.3", first 4.3" release), MicroLink/Tailscale removed
+  Controls, Sensors, Now gauges and on-screen Wi-Fi picker on the 7" and 4.3", first 4.3" release; 0.4.1 fixes the
+  knob restarting once Wi-Fi came up (victron task stack overflow, see Gotchas), slower knob page turning, Venus-style
+  7"/4.3" Now page, centred tank bars, update failures explained on screen), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -213,7 +219,12 @@ Done:
      SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
    - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
    - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
-4. Ideas not done yet: alarms page; switching the inverter mode from the screen (`W/` writes exist now
+4. **Owner asked (2026-12-08), not done yet**: replace the 4.3" with a 4" 480x320 board: LCDwiki
+   ES3C40P (ESP32-S3, ST7796 SPI, sold as "es3c40p-ns"; https://lcdwizard.com/boards/lcdwiki-es3c40p). The
+   7" UI scaled to 480 px wide is too small to read, so it needs its own compact layout. Also asked: show
+   Frigate cameras (possible as snapshots from Frigate's HTTP API `/api/<camera>/latest.jpg`, refreshed every
+   second or two; needs the Frigate address and camera names).
+5. Ideas not done yet: alarms page; switching the inverter mode from the screen (`W/` writes exist now
    for relays, but the inverter is left alone on purpose: a stray tap could turn it off); local MQTT over TLS (port 8883, for the "Secured"
    profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
    to save the van's mobile data.
@@ -308,16 +319,13 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   Bottom bar 64 px: status pill (max 470 px, dots when longer), 10 page dots, Controls (power icon),
   Home and Settings buttons, a red dot on Settings when an update is available.
 - Pages (0.4.0): Now, Controls, Battery, Solar, AC, Tanks, Sensors, Today, History, Settings & info.
-- Now: the battery hub sits in the centre (radius 84, SOC ring 196 px, % in eh_num_56). Four nodes
-  with radius 50 sit at x = 262 / 762, y = centre ± 135, each with a gauge ring round it (118 px, like
-  Venus OS) that fills against the most it has shown since start (at least solar 0.4, AC in 1.0,
-  AC loads 0.6, DC 0.3 kW):
-  - Solar (top left) → Solar page
-  - AC input, "AC" by default (bottom left) → AC page
-  - AC loads (top right) → AC page
-  - DC loads (bottom right) → Today page
-
-  Animated dots run along the links. The inverter name and state show above the ring and the battery state below it.
+- Now (0.4.1, Venus OS style; owner: "I dont like the home page with arrows and circle in middle use more
+  venus styles"): four cards, Solar and AC input on the left, AC loads and DC loads on the right (each:
+  icon, title, big value in eh_num_56, a state line, "Today X kWh"; tap opens Solar / AC / AC / Today).
+  In the middle, round gauges that fill from the bottom like the knob's: left battery SOC outermost
+  plus up to 3 tanks; right solar, AC in, AC loads, DC loads against the most each has shown since
+  start (at least 0.4 / 1.0 / 0.6 / 0.3 kW). Centre: SOC %, battery state, "V A W", time left; the
+  inverter name and state above; a tank legend (Montserrat 16) below.
 - Battery: an upright battery fills with the charge (amber at or below lowSoc). Fact rows: V, A,
   W, time to go, Ah used of capacity, temperature, today in/out, today's lowest/highest SOC.
 - Solar: tiles for now, today and yesterday, then a row per MPPT (name, state, PV V, W, today), up to 4.
@@ -344,7 +352,9 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 
 ### Knob UI (360×360 round; `ui_round.cpp`)
 - 11 pages (0.3.0): Now, Controls, Battery, Solar, AC input, Tanks, Sensors, Today, Settings, This
-  screen, Connection. The knob turns round and round through them; swiping works too.
+  screen, Connection. The knob turns round and round through them; swiping works too. Since 0.4.1 (owner:
+  "slow down the page scrolling its way too fast") one page per turn, at most one every 350 ms
+  (`KNOB_GAP_MS`); the Wi-Fi list scrolls one row per turn.
 - Owner (2026-12-08): "make it look more like the venusOS with the round graphs", "settings shortcuts
   etc on page", "see sensor like bluetooth temp etc and control relays if possible".
 - Now (Venus OS "Brief"-style): gauges round the edge that fill from the bottom up. Left (120°-240°):
@@ -409,6 +419,10 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   against `src/signing_pub.h` (VicTouch's own key since session 2; it was GridCheck's before). The error text says "isn't signed with the VicTouch key".
 - The OTA JSON lives at `docs/firmware/ota.json` (7") and `docs/firmware/knob18/ota.json`. It is checked at boot and
   every hour (`CHECK_EVERY_MS` in `ota.cpp`); the red dot (`ota::showDot()`) shows when an update is available. It only installs when the user taps (twice on the knob).
+- Since 0.4.1 a failed update says why, on the screen and the phone page (`Status::problem`, sticky): an
+  `RTC_NOINIT_ATTR` breadcrumb (step + percent) plus `esp_reset_reason()` tell "restarted while downloading
+  at N% - it crashed / froze / the power dipped" and "the new version didn't start, back on the old one".
+  During an install the MQTT client is paused (`victron::pause`) and the backlight is held at 20 %.
 
 ### Known loose ends noticed while writing
 - `ui_pages.cpp` `updateToday` builds a std::string inline for the SOC range: fine, but

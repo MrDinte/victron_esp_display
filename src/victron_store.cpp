@@ -519,7 +519,7 @@ void demoFill(Live& out) {
   const float fridge = (int)(phase * 2) % 3 == 0 ? 0.065f : 0.004f;
   const float ac = 0.18f + 0.9f * fmaxf(0, sinf(phase * 0.9f + 1)) * ((int)(phase) % 4 == 0);
   const bool shore = fmodf(phase, 20) > 14;
-  out = Live();
+  clearLive(out);
   out.ok = true;
   out.demo = true;
   snprintf(out.portal, sizeof out.portal, "demo");

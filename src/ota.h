@@ -23,6 +23,8 @@ struct Status {
   int percent = 0;
   std::string latest;   // newest version seen online ("" = not checked / none)
   std::string message;  // last result, for the screen and the phone page
+  std::string problem;  // why the last update didn't work, or why the screen last restarted by itself
+                        // ("" = nothing wrong); kept until the next install starts
 };
 
 /** Start the background checker and confirm this firmware once it has run for a while. */

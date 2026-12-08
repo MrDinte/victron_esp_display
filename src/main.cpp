@@ -151,7 +151,11 @@ static void uiTask(void*) {
       // Asleep: backlight off after the sleep timeout (day or night). A touch or the knob wakes it.
       const bool asleep = s.sleepAfterMin > 0 && idleMs > s.sleepAfterMin * 60000UL;
       dimmed = asleep || (idleMs > awakeMs && (night || s.dimAfterMin > 0));
-      const int want = asleep ? 0 : dimmed ? s.dimLevel : s.brightness;
+      int want = asleep ? 0 : dimmed ? s.dimLevel : s.brightness;
+      // While an update downloads and writes, keep the backlight low: Wi-Fi at full speed plus
+      // flash writes draw the most current, and a weak supply dips and restarts the screen.
+      const ota::State os = ota::status().state;
+      if ((os == ota::State::Downloading || os == ota::State::Writing) && want > 20) want = 20;
       if (want != shownBrightness) {
         board::setBrightness((uint8_t)want);
         shownBrightness = want;

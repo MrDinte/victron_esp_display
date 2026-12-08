@@ -206,6 +206,9 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
   }
 }
 
+static volatile bool pauseWanted = false;
+void pause(bool on) { pauseWanted = on; }
+
 static void stopClient() {
   if (!client) return;
   std::lock_guard<std::mutex> g(clientLock);
@@ -277,11 +280,11 @@ static void startClient(const Settings& s) {
 
 static void task(void*) {
   uint32_t seen = 0, lastHistory = 0;
-  bool wasDemo = false, wifiUp = false;
+  bool wasDemo = false, wifiUp = false, resume = false;
   std::string host, user, pass, pid, vuser, vtok;
   uint16_t port = 0;
   uint8_t link = 255;
-  Live l;
+  static Live l;  // 1.6 KB: kept off this task's stack
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
     const Settings s = net::settings();
@@ -297,19 +300,27 @@ static void task(void*) {
       continue;
     }
 
-    // (re)connect when the GX settings change, after demo mode, or once Wi-Fi is up
+    // a firmware update is downloading: let it have the memory and the network
+    if (pauseWanted) {
+      if (client) stopClient(), setStatus("paused while the firmware updates");
+      resume = true;
+      continue;
+    }
+
+    // (re)connect when the GX settings change, after demo mode, once Wi-Fi is up, or after an update was paused
     const bool wifi = net::connected();
-    if (net::settingsVersion() != seen || wasDemo || wifi != wifiUp) {
+    if (net::settingsVersion() != seen || wasDemo || wifi != wifiUp || resume) {
       seen = net::settingsVersion();
-      const bool changed = wasDemo || s.host != host || s.mqttPort != port || s.mqttUser != user || s.mqttPass != pass || s.portalId != pid ||
+      const bool changed = resume || wasDemo || s.host != host || s.mqttPort != port || s.mqttUser != user || s.mqttPass != pass || s.portalId != pid ||
                            s.link != link || s.vrmUser != vuser || s.vrmToken != vtok || (wifi && !wifiUp);
       wasDemo = false;
+      resume = false;
       wifiUp = wifi;
       if (changed && wifi) {
         host = s.host, port = s.mqttPort, user = s.mqttUser, pass = s.mqttPass, pid = s.portalId;
         link = s.link, vuser = s.vrmUser, vtok = s.vrmToken;
         startClient(s);
-        l = Live();
+        clearLive(l);
         liveSet(l);
       }
     }
@@ -326,7 +337,7 @@ static void task(void*) {
       std::lock_guard<std::mutex> g(lock);
       if (store) {
         store->expire(now, 25 * 60 * 1000);
-        l = Live();  // everything comes from the store, so a device that went away leaves nothing behind
+        clearLive(l);  // everything comes from the store, so a device that went away leaves nothing behind
         store->compose(l);
       }
       p = portal;
@@ -360,7 +371,9 @@ static void task(void*) {
 
 void begin() {
   store = new Store(320);
-  xTaskCreatePinnedToCore(task, "victron", 6144, nullptr, 2, nullptr, 0);
+  // 8 KB: compose(), the log, the MQTT client start and the FAT writes of data::addReading all run here.
+  // At 6 KB (before 0.4.1) the stack overflowed once Wi-Fi came up, and the screen restarted.
+  xTaskCreatePinnedToCore(task, "victron", 8192, nullptr, 2, nullptr, 0);
 }
 
 }  // namespace victron

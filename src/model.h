@@ -106,6 +106,12 @@ struct Live {
   int alarmLevel = 0;
 };
 
+/** Resets to "nothing known". Copies from a static blank, so no 1.6 KB temporary lands on a small task stack. */
+inline void clearLive(Live& l) {
+  static const Live blank{};
+  l = blank;
+}
+
 /** Thread-safe copy of the latest readings. */
 Live liveGet();
 void liveSet(const Live& v);

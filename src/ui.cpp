@@ -29,23 +29,17 @@ static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *homeIcon, *ctlIc
 static lv_obj_t* dots[PAGES];
 static lv_obj_t* tiles;
 
-struct Node {
-  lv_obj_t *gauge, *badge, *icon, *label, *value, *unit, *sub;
-  float peak;  // the most it has shown since start: the gauge goes round to that
+// Now: one card per part of the system, on either side of the round gauge
+struct Card {
+  lv_obj_t *box, *icon, *title, *value, *unit, *sub, *today;
 };
-static Node nSolar, nAcIn, nAcLoad, nDcLoad;
-static lv_obj_t *hubRing, *hubPct, *hubPctUnit, *hubPower, *hubState, *invLine;
+static Card cSolar, cAcIn, cAcLoad, cDcLoad;
+static constexpr int MAX_LEFT = 4, MAX_RIGHT = 4;  // battery + 3 tanks; solar, AC in, AC loads, DC loads
+static lv_obj_t *gLeft[MAX_LEFT], *gRight[MAX_RIGHT];
+static float gPeak[MAX_RIGHT];
+static lv_obj_t *nPct, *nPctUnit, *nState, *nFacts, *nLeft, *nInv, *nTanks;
 // first-time setup: how to reach the phone page, with a QR code
 static lv_obj_t *setupBox, *setupCard, *setupQr, *setupTitle, *setupSteps, *setupPick, *setupClose;
-
-struct Link {
-  lv_point_t pts[2];   // 7" pixels, for the moving dots
-  lv_point_t line[2];  // the same in real pixels, for the line
-  lv_obj_t *lineObj, *dot[3];
-  int dir = 0;            // +1 node -> hub, -1 hub -> node, 0 idle
-  uint32_t periodMs = 0;
-};
-static Link lSolar, lAcIn, lAcLoad, lDcLoad;
 
 static lv_obj_t *iAddr, *iWifi, *iGx, *iSys, *iErr, *iUpd, *iVer, *resetLbl, *restartLbl, *palLbl, *themeLbl, *dimLbl, *sleepLbl;
 static uint32_t restartAskedAt = 0, installAskedAt = 0;
@@ -159,192 +153,155 @@ static void buildBars(lv_obj_t* scr) {
   lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
 }
 
-// ---- Now: four parts around the battery, with moving dots -------------------
-static constexpr int HUB_X = W / 2, HUB_Y = BODY_H / 2, HUB_R = 84, RING_D = 2 * HUB_R + 28;
-static constexpr int BADGE_R = 50, GAUGE_D = 2 * BADGE_R + 18, NODE_DX = HUB_X - 250, NODE_DY = 135;
+// ---- Now: like Venus OS's Brief page -------------------------------------------
+// A round gauge in the middle: the battery and the tanks fill the left side from the bottom
+// up; solar, AC in, AC loads and DC loads fill the right side, each against the most it has
+// shown since start. The battery charge sits in the middle, and a card for each part on the
+// sides (tap one for its page).
+static constexpr int GX = W / 2, GY = BODY_H / 2 - 6, GD = 420, ARC_W = 14, ARC_STEP = 22;
+static constexpr int CARD_W = 252, CARD_GAP = 14, CARD_H = (BODY_H - 12 - 8 - CARD_GAP) / 2;
 
-static void dotAnim(void* var, int32_t v) {
-  Link* k = (Link*)lv_obj_get_user_data((lv_obj_t*)var);
-  for (int i = 0; i < 3; i++) {
-    if (k->dot[i] != var) continue;
-    int t = (v + i * 333) % 1000;
-    if (k->dir < 0) t = 999 - t;
-    const int x = k->pts[0].x + (k->pts[1].x - k->pts[0].x) * t / 1000;
-    const int y = k->pts[0].y + (k->pts[1].y - k->pts[0].y) * t / 1000;
-    lv_obj_set_pos(k->dot[i], x - 5, y - 5);
+static lv_obj_t* gaugeArc(lv_obj_t* parent, int ring, bool left) {
+  const int d = GD - 2 * ring * ARC_STEP;
+  lv_obj_t* a = lv_arc_create(parent);
+  lv_obj_set_size(a, d, d);
+  lv_obj_set_pos(a, GX - d / 2, GY - d / 2);
+  lv_obj_remove_style(a, nullptr, LV_PART_KNOB);
+  lv_obj_clear_flag(a, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_pad_all(a, 0, 0);
+  lv_arc_set_range(a, 0, 100);
+  if (left) {
+    lv_arc_set_bg_angles(a, 125, 235);  // lower left up to upper left
+  } else {
+    lv_arc_set_bg_angles(a, 305, 55);  // upper right down to lower right, filled from the bottom
+    lv_arc_set_mode(a, LV_ARC_MODE_REVERSE);
   }
+  lv_obj_set_style_arc_width(a, ARC_W, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(a, ARC_W, LV_PART_INDICATOR);
+  lv_arc_set_value(a, 0);
+  return a;
 }
 
-static void buildLink(lv_obj_t* parent, Link& k, int nx, int ny, lv_color_t color) {
-  const float dx = HUB_X - nx, dy = HUB_Y - ny, len = sqrtf(dx * dx + dy * dy);
-  const float ux = dx / len, uy = dy / len;
-  k.pts[0] = {(lv_coord_t)(nx + ux * (GAUGE_D / 2 + 8)), (lv_coord_t)(ny + uy * (GAUGE_D / 2 + 8))};
-  k.pts[1] = {(lv_coord_t)(HUB_X - ux * (RING_D / 2 + 10)), (lv_coord_t)(HUB_Y - uy * (RING_D / 2 + 10))};
-  k.dir = 0;
-  k.periodMs = 0;
-  for (int i = 0; i < 2; i++) k.line[i] = {px(k.pts[i].x), px(k.pts[i].y)};
-  k.lineObj = lv_line_create(parent);
-  lv_line_set_points(k.lineObj, k.line, 2);
-  lv_obj_set_style_line_width(k.lineObj, 4, 0);
-  lv_obj_set_style_line_color(k.lineObj, C_FAINT, 0);
-  lv_obj_set_style_line_rounded(k.lineObj, true, 0);
-  for (int i = 0; i < 3; i++) {
-    k.dot[i] = lv_obj_create(parent);
-    lv_obj_remove_style_all(k.dot[i]);
-    lv_obj_set_size(k.dot[i], 10, 10);
-    lv_obj_set_style_radius(k.dot[i], LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(k.dot[i], color, 0);
-    lv_obj_set_style_bg_opa(k.dot[i], LV_OPA_COVER, 0);
-    lv_obj_set_user_data(k.dot[i], &k);
-    lv_obj_add_flag(k.dot[i], LV_OBJ_FLAG_HIDDEN);
-  }
+static void arcColor(lv_obj_t* a, lv_color_t c) {
+  lv_obj_set_style_arc_color(a, c, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(a, lv_color_mix(c, C_BG, 46), LV_PART_MAIN);  // a dim track in the same colour
 }
 
-static void setLink(Link& k, float kw, bool intoHub) {
-  const int dir = fabsf(kw) > IDLE_KW ? (intoHub ? 1 : -1) : 0;
-  // faster dots for more power, but calm: ~4.5 s at a trickle down to ~1.2 s at a few kW
-  uint32_t period = (uint32_t)constrain(4500.0f / (0.6f + fabsf(kw) * 1.2f), 1200.0f, 6000.0f);
-  period = period / 100 * 100;
-  if (dir == k.dir && (dir == 0 || period == k.periodMs)) return;
-  k.dir = dir;
-  k.periodMs = period;
-  for (int i = 0; i < 3; i++) {
-    lv_anim_del(k.dot[i], dotAnim);
-    if (dir == 0) {
-      lv_obj_add_flag(k.dot[i], LV_OBJ_FLAG_HIDDEN);
-      continue;
-    }
-    lv_obj_clear_flag(k.dot[i], LV_OBJ_FLAG_HIDDEN);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, k.dot[i]);
-    lv_anim_set_exec_cb(&a, dotAnim);
-    lv_anim_set_values(&a, 0, 999);
-    lv_anim_set_time(&a, period);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&a);
-  }
+static lv_color_t tankCol(const Tank& t) {
+  const bool waste = t.fluid == 2 || t.fluid == 5;
+  const bool warn = !std::isnan(t.level) && (waste ? t.level >= 80 : t.level <= 15);
+  // fresh water: a lighter blue than the battery's
+  return warn ? C_WARN : waste ? C_MUTED : t.fluid == 1 ? lv_color_mix(lv_color_white(), C_ACCENT, 110) : C_SOLAR;
 }
 
-// One part of the system, with a gauge round it (like Venus OS's round graphs). Tapping its
-// icon or its numbers opens its page.
-static void buildNode(lv_obj_t* parent, Node& n, int cx, int cy, bool textLeft, lv_color_t color, const char* icon, const char* name, int page) {
-  n.gauge = lv_arc_create(parent);
-  lv_obj_set_size(n.gauge, GAUGE_D, GAUGE_D);
-  lv_obj_set_pos(n.gauge, cx - GAUGE_D / 2, cy - GAUGE_D / 2);
-  lv_arc_set_rotation(n.gauge, 270);
-  lv_arc_set_bg_angles(n.gauge, 0, 360);
-  lv_arc_set_range(n.gauge, 0, 100);
-  lv_obj_remove_style(n.gauge, nullptr, LV_PART_KNOB);
-  lv_obj_clear_flag(n.gauge, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(n.gauge, 6, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(n.gauge, 6, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(n.gauge, C_FAINT, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(n.gauge, color, LV_PART_INDICATOR);
-  lv_arc_set_value(n.gauge, 0);
+static lv_obj_t* tile(lv_obj_t* parent, int x, int y, int w, int h) {
+  lv_obj_t* o = plain(parent);
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  lv_obj_set_style_bg_color(o, C_TILE, 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(o, 16, 0);
+  lv_obj_set_style_pad_all(o, 16, 0);
+  return o;
+}
 
-  n.badge = lv_obj_create(parent);
-  lv_obj_remove_style_all(n.badge);
-  lv_obj_set_size(n.badge, BADGE_R * 2, BADGE_R * 2);
-  lv_obj_set_pos(n.badge, cx - BADGE_R, cy - BADGE_R);
-  lv_obj_set_style_radius(n.badge, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(n.badge, lv_color_mix(color, C_BG, 40), 0);
-  lv_obj_set_style_bg_color(n.badge, lv_color_mix(color, C_BG, 90), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(n.badge, LV_OPA_COVER, 0);
-  lv_obj_add_flag(n.badge, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_ext_click_area(n.badge, 10);
-  lv_obj_add_event_cb(n.badge, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
-  n.icon = label(n.badge, &eh_icons_44, color, icon);
-  lv_obj_center(n.icon);
-
-  lv_obj_t* box = plain(parent);
-  const int bw = 186;
-  lv_obj_set_size(box, bw, 140);
-  const int bx = textLeft ? cx - GAUGE_D / 2 - 8 - bw : cx + GAUGE_D / 2 + 8;
-  lv_obj_set_pos(box, bx, cy - 70);
-  lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(box, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
-  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, textLeft ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
-                        textLeft ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
-  n.label = label(box, &lv_font_montserrat_20, C_MUTED, name);
-  lv_obj_t* row = plain(box);
+static void buildCard(lv_obj_t* parent, Card& c, int x, int y, lv_color_t color, const char* icon, const char* name, int page) {
+  c.box = tile(parent, x, y, CARD_W, CARD_H);
+  lv_obj_set_style_bg_color(c.box, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_add_flag(c.box, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(c.box, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
+  c.icon = label(c.box, &eh_icons_28, color, icon);
+  lv_obj_align(c.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+  c.title = label(c.box, &lv_font_montserrat_20, C_MUTED, name);
+  lv_obj_set_width(c.title, CARD_W - 40 - 50);
+  lv_label_set_long_mode(c.title, LV_LABEL_LONG_DOT);
+  lv_obj_align(c.title, LV_ALIGN_TOP_LEFT, 42, 3);
+  lv_obj_t* row = plain(c.box);
   lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
   lv_obj_set_style_pad_column(row, 6, 0);
-  n.value = label(row, &eh_num_56, color, "\xE2\x80\x93");
-  n.unit = label(row, &lv_font_montserrat_22, C_MUTED, "W");
-  lv_obj_set_style_pad_bottom(n.unit, 8, 0);
-  n.sub = label(box, &lv_font_montserrat_18, C_MUTED, "");
-  lv_label_set_long_mode(n.sub, LV_LABEL_LONG_DOT);
-  lv_obj_set_style_max_width(n.sub, bw, 0);
+  lv_obj_align(row, LV_ALIGN_LEFT_MID, 0, -4);
+  c.value = label(row, &eh_num_56, color, "\xE2\x80\x93");
+  c.unit = label(row, &lv_font_montserrat_22, C_MUTED, "W");
+  lv_obj_set_style_pad_bottom(c.unit, 8, 0);
+  c.sub = label(c.box, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_set_width(c.sub, CARD_W - 40);
+  lv_label_set_long_mode(c.sub, LV_LABEL_LONG_DOT);
+  lv_obj_align(c.sub, LV_ALIGN_BOTTOM_LEFT, 0, -30);
+  c.today = label(c.box, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_set_width(c.today, CARD_W - 40);
+  lv_label_set_long_mode(c.today, LV_LABEL_LONG_DOT);
+  lv_label_set_recolor(c.today, true);
+  lv_obj_align(c.today, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 }
 
 static void buildNow(lv_obj_t* page) {
-  const int lx = HUB_X - NODE_DX, rx = HUB_X + NODE_DX, ty = HUB_Y - NODE_DY, by = HUB_Y + NODE_DY;
-  // links first so badges draw on top of the line ends
-  buildLink(page, lSolar, lx, ty, C_SOLAR);
-  buildLink(page, lAcIn, lx, by, C_ACIN);
-  buildLink(page, lAcLoad, rx, ty, C_LOAD);
-  buildLink(page, lDcLoad, rx, by, C_DC);
+  // the round gauge: the battery outermost on the left, then the tanks; solar, AC in and the loads on the right
+  for (int i = 0; i < MAX_LEFT; i++) gLeft[i] = gaugeArc(page, i, true);
+  for (int i = 0; i < MAX_RIGHT; i++) gRight[i] = gaugeArc(page, i, false), gPeak[i] = 0;
+  arcColor(gLeft[0], C_BATT);
+  arcColor(gRight[0], C_SOLAR);
+  arcColor(gRight[1], C_ACIN);
+  arcColor(gRight[2], C_LOAD);
+  arcColor(gRight[3], C_DC);
 
-  // the battery in the middle: charge ring, % and power; tap for the Battery page
-  lv_obj_t* hub = lv_obj_create(page);
-  lv_obj_remove_style_all(hub);
-  lv_obj_set_size(hub, HUB_R * 2, HUB_R * 2);
-  lv_obj_set_pos(hub, HUB_X - HUB_R, HUB_Y - HUB_R);
-  lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(hub, C_TILE, 0);
-  lv_obj_set_style_bg_color(hub, C_FAINT, LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
-  lv_obj_add_flag(hub, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(hub, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)P_BATT);
-  lv_obj_t* cap = label(hub, &lv_font_montserrat_18, C_MUTED, "Battery");
-  lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 26);
-  lv_obj_t* row = plain(hub);
+  // the battery in the middle; tap for the Battery page
+  constexpr int IN = GD - 2 * (MAX_LEFT - 1) * ARC_STEP - 2 * ARC_W - 16;  // inside the innermost ring
+  lv_obj_t* mid = plain(page);
+  lv_obj_set_size(mid, IN, IN);
+  lv_obj_set_pos(mid, GX - IN / 2, GY - IN / 2);
+  lv_obj_set_style_radius(mid, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(mid, C_TILE, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(mid, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_flag(mid, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(mid, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)P_BATT);
+  lv_obj_t* row = plain(mid);
   lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
   lv_obj_set_style_pad_column(row, 4, 0);
-  hubPct = label(row, &eh_num_56, C_BATT, "\xE2\x80\x93");
-  hubPctUnit = label(row, &lv_font_montserrat_22, C_MUTED, "%");
-  lv_obj_set_style_pad_bottom(hubPctUnit, 8, 0);
-  lv_obj_align(row, LV_ALIGN_CENTER, 0, 2);
-  hubPower = label(hub, &lv_font_montserrat_18, C_INK, "");
-  lv_obj_align(hubPower, LV_ALIGN_BOTTOM_MID, 0, -26);
+  lv_obj_align(row, LV_ALIGN_CENTER, 0, -34);
+  nPct = label(row, &eh_num_76, C_BATT, "\xE2\x80\x93");
+  nPctUnit = label(row, &lv_font_montserrat_28, C_MUTED, "%");
+  lv_obj_set_style_pad_bottom(nPctUnit, 12, 0);
+  auto line = [&](const lv_font_t* f, lv_color_t c, int y) {
+    lv_obj_t* l = label(mid, f, c, "");
+    lv_obj_set_width(l, IN - 20);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_recolor(l, true);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
+    return l;
+  };
+  nState = line(&lv_font_montserrat_24, C_BATT, 30);
+  nFacts = line(&lv_font_montserrat_18, C_INK, 62);
+  nLeft = line(&lv_font_montserrat_18, C_MUTED, 88);
 
-  hubRing = lv_arc_create(page);
-  lv_obj_set_size(hubRing, RING_D, RING_D);
-  lv_obj_set_pos(hubRing, HUB_X - RING_D / 2, HUB_Y - RING_D / 2);
-  lv_arc_set_rotation(hubRing, 270);
-  lv_arc_set_bg_angles(hubRing, 0, 360);
-  lv_arc_set_range(hubRing, 0, 100);
-  lv_obj_remove_style(hubRing, nullptr, LV_PART_KNOB);
-  lv_obj_clear_flag(hubRing, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(hubRing, 8, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(hubRing, 8, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(hubRing, C_FAINT, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(hubRing, C_BATT, LV_PART_INDICATOR);
-  lv_arc_set_value(hubRing, 0);
+  // above the gauge: the inverter/charger; below it: the tanks' levels (tap for the Tanks page)
+  nInv = label(page, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_set_width(nInv, 300);
+  lv_obj_set_style_text_align(nInv, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(nInv, LV_LABEL_LONG_DOT);
+  lv_label_set_recolor(nInv, true);
+  lv_obj_align(nInv, LV_ALIGN_TOP_MID, 0, GY - GD / 2 + 4);
+  nTanks = label(page, &lv_font_montserrat_16, C_MUTED, "");
+  lv_obj_set_width(nTanks, W - 2 * (24 + CARD_W + 16));
+  lv_obj_set_style_text_align(nTanks, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(nTanks, LV_LABEL_LONG_DOT);
+  lv_label_set_recolor(nTanks, true);
+  lv_obj_align(nTanks, LV_ALIGN_TOP_MID, 0, GY + GD / 2 - 26);
+  lv_obj_add_flag(nTanks, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(nTanks, 12);
+  lv_obj_add_event_cb(nTanks, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)P_TANKS);
 
-  // under the battery: what it's doing; above: the inverter/charger
-  hubState = label(page, &lv_font_montserrat_20, C_MUTED, "");
-  lv_obj_set_width(hubState, 420);
-  lv_obj_set_style_text_align(hubState, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_recolor(hubState, true);
-  lv_obj_align(hubState, LV_ALIGN_TOP_MID, 0, HUB_Y + RING_D / 2 + 14);
-  invLine = label(page, &lv_font_montserrat_18, C_MUTED, "");
-  lv_obj_set_width(invLine, 420);
-  lv_obj_set_style_text_align(invLine, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_recolor(invLine, true);
-  lv_label_set_long_mode(invLine, LV_LABEL_LONG_DOT);
-  lv_obj_align(invLine, LV_ALIGN_TOP_MID, 0, HUB_Y - RING_D / 2 - 34);
+  // the cards: where power comes from on the left, where it goes on the right
+  const int y0 = 12, y1 = 12 + CARD_H + CARD_GAP, xr = W - 24 - CARD_W;
+  buildCard(page, cSolar, 24, y0, C_SOLAR, ICON_SUN, "Solar", P_SOLAR);
+  buildCard(page, cAcIn, 24, y1, C_ACIN, ICON_PLUG, "AC", P_AC);
+  buildCard(page, cAcLoad, xr, y0, C_LOAD, ICON_HOME, "AC loads", P_AC);
+  buildCard(page, cDcLoad, xr, y1, C_DC, ICON_BULB, "DC loads", P_TODAY);
 
-  buildNode(page, nSolar, lx, ty, true, C_SOLAR, ICON_SUN, "Solar", P_SOLAR);
-  buildNode(page, nAcIn, lx, by, true, C_ACIN, ICON_PLUG, "AC", P_AC);
-  buildNode(page, nAcLoad, rx, ty, false, C_LOAD, ICON_HOME, "AC loads", P_AC);
-  buildNode(page, nDcLoad, rx, by, false, C_DC, ICON_BULB, "DC loads", P_TODAY);
 
   // covers the whole page; taps don't reach the page underneath
   setupBox = plain(page);
@@ -452,16 +409,25 @@ static void updateSetup(const Settings& s) {
   }
 }
 
-/** floor: the gauge's full scale until the power has been higher (kW) */
-static void setNode(Node& n, float kw, float floor) {
-  n.peak = fmaxf(fmaxf(n.peak, floor), std::isnan(kw) ? 0 : fabsf(kw));
-  lv_arc_set_value(n.gauge, std::isnan(kw) ? 0 : (int)lroundf(100 * fabsf(kw) / n.peak));
+static void setCard(Card& c, float kw) {
   char v[16];
   const char* u;
   fmtPower(v, sizeof v, &u, kw);
-  lv_label_set_text(n.value, std::isnan(kw) ? "\xE2\x80\x93" : v);
-  lv_label_set_text(n.unit, u);
+  lv_label_set_text(c.value, std::isnan(kw) ? "\xE2\x80\x93" : v);
+  lv_label_set_text(c.unit, u);
 }
+
+/** One of the right-hand gauges: kW against the most seen since start (at least `floor`). */
+static void setGauge(int i, float kw, float floor) {
+  gPeak[i] = fmaxf(fmaxf(gPeak[i], floor), std::isnan(kw) ? 0 : fabsf(kw));
+  lv_arc_set_value(gRight[i], std::isnan(kw) ? 0 : (int)lroundf(100 * fabsf(kw) / gPeak[i]));
+}
+
+static void setToday(Card& c, float kwh) {
+  if (std::isnan(kwh) || kwh < 0) lv_label_set_text(c.today, "");
+  else lv_label_set_text_fmt(c.today, "Today  #%s %.2f kWh#", hx(C_INK), kwh);
+}
+
 
 // ---- Settings & info page --------------------------------------------------------
 static lv_obj_t* infoRow(lv_obj_t* parent, const char* name) {
@@ -687,7 +653,8 @@ static void updateInfo(const Live& l, const Settings& s) {
   if (fresh(l) && (l.invName[0] || l.battName[0]))
     lv_label_set_text_fmt(iSys, "%s%s%s", l.invName, l.invName[0] && l.battName[0] ? ", " : "", l.battName);
   else lv_label_set_text(iSys, "-");
-  lv_label_set_text(iErr, l.error[0] ? l.error : "none");
+  const std::string otaProblem = ota::status().problem;
+  lv_label_set_text(iErr, l.error[0] ? l.error : otaProblem.empty() ? "none" : otaProblem.c_str());
   if (l.updatedMs) lv_label_set_text_fmt(iUpd, "%lu s ago", (unsigned long)((millis() - l.updatedMs) / 1000));
   else lv_label_set_text(iUpd, "never");
   lv_label_set_text_fmt(palLbl, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
@@ -804,75 +771,104 @@ void update() {
 
   // ---- Now page
   updateSetup(s);
-  lv_label_set_text(nAcIn.label, acInName(l, s));
+  lv_label_set_text(cAcIn.title, acInName(l, s));
   if (!ok) {
-    for (Node* n : {&nSolar, &nAcIn, &nAcLoad, &nDcLoad}) {
-      lv_label_set_text(n->value, "\xE2\x80\x93");
-      lv_label_set_text(n->sub, "");
-      lv_arc_set_value(n->gauge, 0);
+    for (Card* c : {&cSolar, &cAcIn, &cAcLoad, &cDcLoad}) {
+      lv_label_set_text(c->value, "\xE2\x80\x93");
+      lv_label_set_text(c->sub, "");
+      lv_label_set_text(c->today, "");
     }
-    lv_label_set_text(hubPct, "\xE2\x80\x93");
-    lv_label_set_text(hubPower, "");
-    lv_label_set_text(hubState, "");
-    lv_label_set_text(invLine, "");
-    lv_arc_set_value(hubRing, 0);
-    for (Link* k : {&lSolar, &lAcIn, &lAcLoad, &lDcLoad}) setLink(*k, 0, true);
+    for (lv_obj_t* a : gLeft) lv_arc_set_value(a, 0);
+    for (lv_obj_t* a : gRight) lv_arc_set_value(a, 0);
+    for (int i = 1; i < MAX_LEFT; i++) lv_obj_add_flag(gLeft[i], LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(nPct, "\xE2\x80\x93");
+    for (lv_obj_t* o : {nState, nFacts, nLeft, nInv, nTanks}) lv_label_set_text(o, "");
     return;
   }
-  setNode(nSolar, l.solar, 0.4f);
-  setNode(nAcIn, l.acConnected || fabsf(l.acIn) > IDLE_KW ? fabsf(l.acIn) : 0, 1.0f);
-  lv_obj_set_style_text_color(nAcIn.value, l.acConnected || fabsf(l.acIn) > IDLE_KW ? C_ACIN : C_MUTED, 0);
-  setNode(nAcLoad, l.acLoad, 0.6f);
-  setNode(nDcLoad, l.dcLoad, 0.3f);
+  const bool acOn = l.acConnected || fabsf(l.acIn) > IDLE_KW;
+  setCard(cSolar, l.solar);
+  setCard(cAcIn, acOn ? fabsf(l.acIn) : 0);
+  lv_obj_set_style_text_color(cAcIn.value, acOn ? C_ACIN : C_MUTED, 0);
+  setCard(cAcLoad, l.acLoad);
+  setCard(cDcLoad, l.dcLoad);
+  setGauge(0, l.solar, 0.4f);
+  setGauge(1, acOn ? l.acIn : 0, 1.0f);
+  setGauge(2, l.acLoad, 0.6f);
+  setGauge(3, l.dcLoad, 0.3f);
+  // no DC measurement: no DC gauge
+  std::isnan(l.dcLoad) ? lv_obj_add_flag(gRight[3], LV_OBJ_FLAG_HIDDEN) : lv_obj_clear_flag(gRight[3], LV_OBJ_FLAG_HIDDEN);
 
   // solar: charger state (first MPPT), or "Not generating"
   if (l.solar > IDLE_KW) {
-    if (l.nMppt && l.mppt[0].state >= 0) lv_label_set_text_fmt(nSolar.sub, "%s", stateName(l.mppt[0].state));
-    else lv_label_set_text(nSolar.sub, "Generating");
+    if (l.nMppt && l.mppt[0].state >= 0) lv_label_set_text_fmt(cSolar.sub, "%s", stateName(l.mppt[0].state));
+    else lv_label_set_text(cSolar.sub, "Generating");
   } else {
-    lv_label_set_text(nSolar.sub, "Not generating");
+    lv_label_set_text(cSolar.sub, "Not generating");
   }
-  if (!l.acConnected && fabsf(l.acIn) <= IDLE_KW) lv_label_set_text(nAcIn.sub, "Not connected");
-  else if (!std::isnan(l.acInV)) lv_label_set_text_fmt(nAcIn.sub, "%.0f V  %.1f A", l.acInV, std::isnan(l.acInA) ? 0.0f : l.acInA);
-  else lv_label_set_text(nAcIn.sub, l.acIn < -IDLE_KW ? "Feeding back" : "Connected");
-  if (!std::isnan(l.acOutV) && l.acOutV > 50) lv_label_set_text_fmt(nAcLoad.sub, "%.0f V  %.0f Hz", l.acOutV, std::isnan(l.acOutHz) ? 0.0f : l.acOutHz);
-  else lv_label_set_text(nAcLoad.sub, l.acLoad > IDLE_KW ? "In use" : "Off");
-  if (std::isnan(l.dcLoad)) lv_label_set_text(nDcLoad.sub, "Not measured");
-  else lv_label_set_text(nDcLoad.sub, l.dcLoad > IDLE_KW ? "In use" : "Idle");
+  if (!acOn) lv_label_set_text(cAcIn.sub, "Not connected");
+  else if (!std::isnan(l.acInV)) lv_label_set_text_fmt(cAcIn.sub, "%.0f V  %.1f A", l.acInV, std::isnan(l.acInA) ? 0.0f : l.acInA);
+  else lv_label_set_text(cAcIn.sub, l.acIn < -IDLE_KW ? "Feeding back" : "Connected");
+  if (!std::isnan(l.acOutV) && l.acOutV > 50) lv_label_set_text_fmt(cAcLoad.sub, "%.0f V  %.0f Hz", l.acOutV, std::isnan(l.acOutHz) ? 0.0f : l.acOutHz);
+  else lv_label_set_text(cAcLoad.sub, l.acLoad > IDLE_KW ? "In use" : "Off");
+  if (std::isnan(l.dcLoad)) lv_label_set_text(cDcLoad.sub, "Not measured");
+  else lv_label_set_text(cDcLoad.sub, l.dcLoad > IDLE_KW ? "In use" : "Idle");
+  {
+    const DayRecord d = data::today();
+    setToday(cSolar, d.date ? d.solar : l.solarToday);
+    setToday(cAcIn, d.date ? d.acIn : NAN);
+    setToday(cAcLoad, d.date ? d.acLoad : NAN);
+    setToday(cDcLoad, d.date && !std::isnan(l.dcLoad) ? d.dcLoad : NAN);
+  }
 
-  // battery hub
+  // the battery: outermost gauge on the left, and the middle
   const bool low = socLow(l, s);
   const lv_color_t bc = low ? C_WARN : C_BATT;
+  arcColor(gLeft[0], bc);
   if (!std::isnan(l.soc)) {
-    lv_label_set_text_fmt(hubPct, "%d", (int)lroundf(l.soc));
-    lv_arc_set_value(hubRing, (int)lroundf(l.soc));
+    lv_label_set_text_fmt(nPct, "%d", (int)lroundf(l.soc));
+    lv_arc_set_value(gLeft[0], (int)lroundf(constrain(l.soc, 0.0f, 100.0f)));
   } else {
-    lv_label_set_text(hubPct, "\xE2\x80\x93");
-    lv_arc_set_value(hubRing, 0);
+    lv_label_set_text(nPct, "\xE2\x80\x93");
+    lv_arc_set_value(gLeft[0], 0);
   }
-  lv_obj_set_style_text_color(hubPct, bc, 0);
-  lv_obj_set_style_arc_color(hubRing, bc, LV_PART_INDICATOR);
-  fmtPowerUnit(buf, sizeof buf, l.battery);
-  lv_label_set_text_fmt(hubPower, "%s%s", l.battery > IDLE_KW ? "+" : l.battery < -IDLE_KW ? "-" : "", buf);
+  lv_obj_set_style_text_color(nPct, bc, 0);
+  const char* what = l.battery > IDLE_KW ? "Charging" : l.battery < -IDLE_KW ? "Discharging" : "Idle";
+  lv_label_set_text(nState, what);
+  lv_obj_set_style_text_color(nState, bc, 0);
   {
-    char extra[48] = "";
-    char t[24];
-    if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) snprintf(extra, sizeof extra, "\n%s left", t);
-    const char* what = l.battery > IDLE_KW ? "Charging" : l.battery < -IDLE_KW ? "Discharging" : "Idle";
+    char p[24];
+    fmtPowerUnit(p, sizeof p, fabsf(l.battery));
     if (!std::isnan(l.battV))
-      lv_label_set_text_fmt(hubState, "#%s %s#  %.2f V  %+.1f A%s", hx(bc), what, l.battV, std::isnan(l.battA) ? 0.0f : l.battA, extra);
+      lv_label_set_text_fmt(nFacts, "%.2f V  %+.1f A  %s", l.battV, std::isnan(l.battA) ? 0.0f : l.battA, p);
     else
-      lv_label_set_text_fmt(hubState, "#%s %s#%s", hx(bc), what, extra);
+      lv_label_set_text(nFacts, p);
+    char t[24];
+    if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text_fmt(nLeft, "%s left", t);
+    else lv_label_set_text(nLeft, "");
   }
   if (l.invName[0] || l.sysState >= 0)
-    lv_label_set_text_fmt(invLine, "%s  #%s %s#", l.invName[0] ? l.invName : "System", hx(C_INK), stateName(l.sysState));
+    lv_label_set_text_fmt(nInv, "%s  #%s %s#", l.invName[0] ? l.invName : "System", hx(C_INK), stateName(l.sysState));
   else
-    lv_label_set_text(invLine, "");
+    lv_label_set_text(nInv, "");
 
-  setLink(lSolar, l.solar, true);
-  setLink(lAcIn, l.acIn, l.acIn > 0);
-  setLink(lAcLoad, l.acLoad, false);
-  setLink(lDcLoad, std::isnan(l.dcLoad) ? 0 : l.dcLoad, false);
+  // the tanks: the next gauges in on the left, and their levels under the gauge
+  std::string tl;
+  for (int i = 1; i < MAX_LEFT; i++) {
+    const int k = i - 1;
+    if (k >= l.nTanks) {
+      lv_obj_add_flag(gLeft[i], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_clear_flag(gLeft[i], LV_OBJ_FLAG_HIDDEN);
+    const Tank& tk = l.tanks[k];
+    arcColor(gLeft[i], tankCol(tk));
+    lv_arc_set_value(gLeft[i], std::isnan(tk.level) ? 0 : (int)lroundf(constrain(tk.level, 0.0f, 100.0f)));
+    char b[64];
+    if (std::isnan(tk.level)) snprintf(b, sizeof b, "%s%s -", tl.empty() ? "" : "    ", tk.name);
+    else snprintf(b, sizeof b, "%s%s #%s %.0f%%#", tl.empty() ? "" : "    ", tk.name, hx(tankCol(tk)), tk.level);
+    tl += b;
+  }
+  lv_label_set_text(nTanks, tl.c_str());
 }
 
 }  // namespace ui
