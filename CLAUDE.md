@@ -22,6 +22,9 @@ CC BY-NC.
 ## Owner's standing instructions
 
 - Store everything on GitHub, no local-only storage. Keep all notes here in CLAUDE.md.
+- The owner is in Australia: **call the AC input "AC"**, not "Shore" ("we don't call it shore in
+  Australia"). "AC" is the default name; Shore / Grid / Generator / "As the GX says" can be
+  chosen on the phone page (System card).
 - Develop on branch `claude/keen-mayer-pk0hy0`; push there. No PR unless asked.
 - OTA works the same way as GridCheck: signed, from GitHub Pages, checked at start and twice a day, red dot, **never auto-installs**.
 - Several colour palettes, each in dark and light.
@@ -100,37 +103,35 @@ sim/render_round.sh                     # knob
 - The degree sign is in built-in Montserrat (0xB0).
 - LVGL chart values are 16-bit: scale before storing (see History page).
 
-## Status (end of session 1, 2026-12-08)
+## Status (session 2, 2026-12-08)
 
-**Stopped at the owner's request. Nothing has been compiled yet.** All source files are
-written but `pio run` has not been tried, so expect a round of compile fixes first.
+**Both firmwares build** (7": 41% flash, 15% RAM; knob: 39% flash) with no warnings in our
+code. Not yet run on real hardware or against a real GX device: everything is checked in
+the PC preview only. GitHub Actions builds both on every push.
 
-Done (all on branch `claude/keen-mayer-pk0hy0`):
-- [x] GridCheck base copied (board drivers, OTA + signing, net/setup page, data logger, fonts, sim, docs/install page)
-- [x] `model.h`, `victron.h`, `victron_store.cpp` (store, compose, demo), `victron.cpp` (esp-mqtt client)
-- [x] `net.cpp/.h` rewritten for VicTouch settings (GX IP, MQTT port/user/password, portal ID, demo, AC name, low SOC %, C/F, palette, theme, dimming)
-- [x] `data.cpp/.h` (minute samples + daily totals, no tariffs/forecast)
-- [x] `ui_common.*`, `ui.cpp` (7" shell, Now, Settings), `ui_pages.cpp` (7" Battery, Solar, AC, Tanks & temps, Today, History)
-- [x] `ui_round.cpp` (knob: Now, Battery, Solar, AC input, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] `main.cpp` (UI task + dimming; `victron::begin()` runs its own task), `ui.h` (`setRanges(int history)`)
-- [x] `tools/make_fonts.sh` + regenerated fonts (18 icons, `eh_icons_28` added)
+Done:
+- [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
+- [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
+- [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
+- [x] CMake names `victouch` / `victouch-knob18`, version 0.1.0, MicroLink/Tailscale removed
+- [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
+- [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
+- [x] README, TECH_NOTES, THIRD_PARTY rewritten for VicTouch; `docs/images/screen-7b.png`, `screen-knob18.png`
 
-## Next steps (in order)
+## Next steps
 
-1. **Leftover GridCheck bits:**
-   - `CMakeLists.txt`: project names `victouch` / `victouch-knob18` (OTA checks this name), drop the `microlink` EXCLUDE_COMPONENTS line.
-   - `src/CMakeLists.txt`: remove `vpn.cpp`, `modbus.cpp`, `tariff.cpp` mentions. 7" builds without `board_knob.cpp`/`ui_round.cpp`; the knob builds without `board.cpp`/`ui.cpp`/`ui_pages.cpp`. Both need `victron.cpp`, `victron_store.cpp`, `ui_common.cpp`; esp-mqtt needs `mqtt` in REQUIRES/PRIV_REQUIRES.
-   - `sdkconfig.defaults.knob18`: remove the MicroLink/Tailscale section.
-   - `platformio.ini`: `EH_VERSION "0.1.0"`, comments.
-   - `src/ota.h` line ~44 still says GridCheck. The `fmtTemp` comment in `ui_common.h` is out of date (the degree sign is used).
-2. **Build both envs** (`pio run -e waveshare_7b`, `pio run -e knob18`) and fix errors. Already checked: `constrain()` is in `compat.h`; every Montserrat size used (14-40) is on in `include/lv_conf.h`. Still to check: `<string>`/`<algorithm>`/`<cmath>` includes in `ui_pages.cpp`/`ui_round.cpp`; `AP_NAME_STR` is defined in `net.h`; the `Live` field names match `model.h`.
-3. **Sim:** `sim/build.sh` should compile `victron_store.cpp` + `ui_common.cpp` (not `tariff`/`modbus`). `sim/sim_main.cpp` needs stubs for `victron::status/connected/messagesPerMinute`, `net::*`, `data::*`, `ota::*` and `board::*`, and should use `demoFill()` for data. Render every page on both screens, look at the PNGs and fix the layout.
-4. **Release tooling:**
-   - `tools/package.sh`: names `victouch-7b` / `victouch-knob18`, manifest name "VicTouch".
-   - `docs/index.html`: install page text.
-   - `.github/workflows/`: build both envs on push; on main, sign with secret `SIGNING_KEY` (`tools/sign.py`) and deploy `docs/` to Pages.
-5. **README.md** for the owner: what it shows, how to turn on MQTT on the GX (incl. security profile), first install over USB from the web installer, setup hotspot, OTA, colours.
-6. Update `THIRD_PARTY.md` and `TECH_NOTES.md` (still GridCheck text).
+1. Watch the first GitHub Actions run (branch build). Fix it if it fails.
+2. Owner: merge to `main`, add the `SIGNING_KEY` secret, set Pages source to GitHub Actions
+   (see below). The first `main` run publishes the install page and firmware.
+3. First test on real hardware with a real GX device. Things to watch:
+   - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
+   - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
+   - DC loads: `system/0/Dc/System/Power` only exists if the GX has a DC system measurement (a
+     SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
+   - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
+   - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
+4. Ideas not done yet: a VRM/remote option, alarms page, switching the inverter mode from the
+   screen (would need `W/` topics, deliberately read-only for now), MQTT over TLS (port 8883).
 
 ## What the owner has to do (tell them when the build works)
 
@@ -196,7 +197,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 
 ### Settings (`src/net.h`, NVS namespace `vt`)
 - Fields: ssid, pass, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
-  Sydney), brightness 80, PIN salt/hash, acName (0 as the GX says / 1 Shore / 2 Grid / 3 Generator),
+  Sydney), brightness 80, PIN salt/hash, acName (index into `AC_NAMES`: 0 AC (default) / 1 Shore / 2 Grid / 3 Generator / 4 as the GX says),
   lowSoc 20, celsius, palette, theme (0 dark, 1 light, 2 auto by night hours), dimAfterMin 5,
   dimLevel 10, nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
 - NVS keys: ssid pass host port muser mpass portal demo tz bright acname lowsoc celsius palette
@@ -223,7 +224,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - Now: the battery hub sits in the centre (radius 84, SOC ring 196 px, % in eh_num_56). Four nodes
   with radius 50 sit at x = 262 / 762, y = centre ± 135:
   - Solar (top left) → Solar page
-  - AC input, e.g. "Shore" (bottom left) → AC page
+  - AC input, "AC" by default (bottom left) → AC page
   - AC loads (top right) → AC page
   - DC loads (bottom right) → Today page
 
@@ -268,3 +269,26 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - `ui_common.h` declares `fmtTemp` with an old comment saying there's no degree sign; the code uses °.
 - `sim/` and `tools/package.sh` still have GridCheck names and stubs.
 - `TECH_NOTES.md` and `THIRD_PARTY.md` are still GridCheck's text.
+
+## Session 2 notes (2026-12-08)
+
+- The owner asked to start again and continue after the context dump; this session got both
+  firmwares building, the sim working, layout fixes, packaging, CI and docs.
+- Shore/AC input colour: it used to be grey (read as "off"). Now it has its own colour per
+  palette (Victron dark `#e8709f` pink, Sunset cyan, Forest lilac, Mono grey), muted when not
+  connected.
+- `Live.acInType` comes from `settings/0/Settings/SystemSetup/AcInput1` (1 grid, 2 generator,
+  3 shore). It is only used when the name setting is "As the GX says".
+- `acInName()` gives the label ("AC"); `acInLower()` gives the in-sentence form ("On AC power",
+  "From AC"; "shore"/"grid"/"generator" in lower case when chosen).
+- 7" Now page: when not set up (or in hotspot mode), a full-page setup card shows a QR code: the
+  Wi-Fi join code `WIFI:T:nopass;S:VicTouch-Setup;;` in hotspot mode, else the settings page URL.
+- History chart: LVGL draws the secondary-axis labels outside the chart to the right, so the line
+  chart is 56 px narrower. The bar-chart x labels use LVGL's own group formula
+  `x = (w - block_w) * i / (n - 1)`, with `block_w = (w - (n - 1) * gap) / n`.
+- Sim scenes: `day` (solar charging), `shore` (plugged in, charging), `night` (low battery,
+  inverting), `bare` (battery monitor only), `error` (MQTT off), `setup`. Pin the clock with
+  `SIM_TIME=$(date -u -d "2026-12-08 04:20:00" +%s)` for daytime screenshots.
+- CI: `.github/workflows/build.yml`. Every push builds both screens and the sim. On `main` it also
+  signs (secret `SIGNING_KEY`) and deploys `docs/` to Pages. Firmware files are not committed;
+  they only exist in the Pages deployment.
