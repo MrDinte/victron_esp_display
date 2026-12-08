@@ -132,7 +132,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18`, version 0.1.0, MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
