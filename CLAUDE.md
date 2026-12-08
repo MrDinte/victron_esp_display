@@ -25,10 +25,14 @@ CC BY-NC.
 - The owner is in Australia: **call the AC input "AC"**, not "Shore" ("we don't call it shore in
   Australia"). "AC" is the default name; Shore / Grid / Generator / "As the GX says" can be
   chosen on the phone page (System card).
-- Develop on branch `claude/keen-mayer-pk0hy0`; push there.
+- **One branch only: `main`** (owner, 2026-12-08: "just merge everything to main branch and delete
+  that old branch there is only one branch"; "i never asked you to create a second test one").
+  If a session is handed a `claude/...` branch, merge its work into `main` as soon as CI passes
+  (a PR merged with the GitHub API) and delete that branch. Don't leave other branches lying around.
 - **Merge to `main` without asking** once a change builds and CI passes (owner, 2026-12-08:
-  "stop asking me to merge your changes"). Do it through a PR merged with the GitHub API. A merge
-  to `main` publishes: raise `EH_VERSION` when screens should be offered the update.
+  "stop asking me to merge your changes"). A merge to `main` publishes: raise `EH_VERSION` when
+  screens should be offered the update.
+- Keep answers short and get on with it (owner, 2026-12-08: "stop wasting my time").
 - OTA works the same way as GridCheck: signed, from GitHub Pages, checked at start and twice a day, red dot, **never auto-installs**.
 - Several colour palettes, each in dark and light.
 
@@ -138,7 +142,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -149,7 +153,7 @@ Done:
 1. Done: merged to `main` (MrDinte/victron_touch_esp32_s3#1, 2026-12-08). Pages source is GitHub Actions.
    The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
    screens; both published app files were checked with `tools/sign.py verify` against the new key.
-2. Keep working on `claude/keen-mayer-pk0hy0`. Release = raise `EH_VERSION`, then merge to `main`.
+2. Everything lives on `main`; the old `claude/keen-mayer-pk0hy0` branch was merged and deleted. Release = raise `EH_VERSION`, then merge to `main`.
 3. First test on real hardware with a real GX device (the owner installed 0.1.0 on 2026-12-08). Things to watch:
    - the VRM connection (TLS to mqtt<n>.victronenergy.com, token log-in, data flowing), and how much
      mobile data the GX uses while the screen is on
@@ -288,6 +292,12 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   hotspot stays open while a phone is on it and closes 10 minutes after the last one leaves; the
   Close button shows the minutes left. The overlay and the phone page tell people to stay on
   the hotspot when the phone says it has no internet.
+- Saved Wi-Fi not found (owner: "if you cant find old wifi its stops trying to reconnect after 2 goes
+  and allows you as much time as you want to find new wifi", 0.2.1, both screens, `net.cpp`): the
+  screen tries the saved Wi-Fi twice (`STA_TRIES`), then stops and opens the setup hotspot at once.
+  The real cause of phones being thrown off the hotspot was the old 2-second retry loop: every
+  attempt scans all channels. It has another 2 goes every 2 minutes (`STA_RETRY_MS`), but only when
+  no phone has been on the hotspot for 2 minutes, so a slow-starting router still gets picked up.
 
 ### Fonts
 - `eh_num_76/56`: digits . - % : en dash and a few letters. `eh_icons_44/28`: Font Awesome 5 Free solid icons:

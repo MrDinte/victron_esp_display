@@ -42,6 +42,14 @@ static volatile uint32_t apOpenedMs = 0;  // hand-opened hotspot: opened, or las
 // why the last Wi-Fi attempt failed (ESP-IDF disconnect reason; 0 = none / connected)
 static volatile uint8_t lastReason = 0;
 static constexpr uint32_t AP_BY_HAND_MS = 10 * 60 * 1000;  // closes itself 10 minutes after the last phone left
+// The saved Wi-Fi is tried twice, then the screen stops and opens the setup hotspot: a screen
+// that keeps trying scans every channel and throws the phone off the hotspot. It tries again
+// every 2 minutes, but only when no phone has been on the hotspot for 2 minutes.
+static constexpr int STA_TRIES = 2;
+static constexpr uint32_t STA_RETRY_MS = 2 * 60 * 1000;
+static volatile int staTries = 0;
+static volatile bool staGaveUp = false;
+static volatile uint32_t staGaveUpMs = 0, phoneSeenMs = 0;
 static char ipStr[16] = "";
 static uint32_t staStartMs = 0, connectedSinceMs = 0;
 static std::vector<std::string> networks;
@@ -940,19 +948,37 @@ std::string wifiProblem(bool brief) {
 
 static void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-    if (!settings().ssid.empty()) esp_wifi_connect();
+    if (!settings().ssid.empty() && !staGaveUp) {
+      staTries = 1;
+      esp_wifi_connect();
+    }
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     lastReason = ((wifi_event_sta_disconnected_t*)data)->reason;
     if (haveIp) ESP_LOGW(TAG, "Wi-Fi lost, reconnecting");
     else ESP_LOGW(TAG, "can't join Wi-Fi (reason %u)", (unsigned)lastReason);
-    if (haveIp) staStartMs = millis();
+    if (haveIp) {
+      staStartMs = millis();
+      staTries = 0;
+    }
     haveIp = false;
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    if (!settings().ssid.empty()) esp_wifi_connect();
+    if (settings().ssid.empty() || staGaveUp) {
+      // nothing to join, or already stopped trying
+    } else if (staTries >= STA_TRIES) {
+      // stop here, so the setup hotspot stays steady for as long as a phone needs it
+      staGaveUp = true;
+      staGaveUpMs = millis();
+      ESP_LOGW(TAG, "stopped trying the saved Wi-Fi after %d goes", STA_TRIES);
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(2000));
+      staTries = staTries + 1;
+      esp_wifi_connect();
+    }
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     auto* e = (ip_event_got_ip_t*)data;
     snprintf(ipStr, sizeof ipStr, IPSTR, IP2STR(&e->ip_info.ip));
     haveIp = true;
+    staTries = 0;
+    staGaveUp = false;
     lastReason = 0;
     connectedSinceMs = millis();
     ESP_LOGI(TAG, "connected: %s", ipStr);
@@ -970,7 +996,8 @@ static void watchTask(void*) {
     // Can't find the network? If one nearby has the same name apart from the apostrophes
     // (an iPhone's "Tim’s iPhone" typed as "Tim's iPhone"), use that one.
     static std::string quoteChecked;
-    if (!haveIp && !s.ssid.empty() && noApReason(lastReason) && quoteChecked != s.ssid && millis() - staStartMs > 15000) {
+    if (!haveIp && !s.ssid.empty() && noApReason(lastReason) && quoteChecked != s.ssid &&
+        (staGaveUp || millis() - staStartMs > 15000)) {
       quoteChecked = s.ssid;
       scan();
       std::string match;
@@ -989,11 +1016,14 @@ static void watchTask(void*) {
         esp_wifi_get_config(WIFI_IF_STA, &c);
         snprintf((char*)c.sta.ssid, sizeof c.sta.ssid, "%s", match.c_str());
         esp_wifi_set_config(WIFI_IF_STA, &c);
+        staGaveUp = false;
+        staTries = 1;
+        staStartMs = millis();
         esp_wifi_connect();
       }
     }
-    // Couldn't join for 45 s: open the setup hotspot too, so it can be fixed from a phone.
-    if (!haveIp && !ap && !s.ssid.empty() && millis() - staStartMs > 45000) {
+    // Stopped trying (or no luck for 45 s): open the setup hotspot, so it can be fixed from a phone.
+    if (!haveIp && !ap && !s.ssid.empty() && (staGaveUp || millis() - staStartMs > 45000)) {
       scan();
       startAP(false);
     }
@@ -1005,10 +1035,24 @@ static void watchTask(void*) {
         startAP(false);
       }
     }
-    // A phone on the hand-opened hotspot keeps it open: the 10 minutes start when the last one leaves.
-    if (ap && apByHand) {
+    // A phone on the hotspot keeps a hand-opened one open (the 10 minutes start when the last
+    // one leaves) and stops the screen trying the old Wi-Fi again.
+    if (ap) {
       wifi_sta_list_t phones;
-      if (esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0) apOpenedMs = millis();
+      if (esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0) {
+        phoneSeenMs = millis();
+        if (apByHand) apOpenedMs = millis();
+      }
+    }
+    // Stopped trying the saved Wi-Fi: have another 2 goes now and then, so the screen comes back
+    // by itself when the router was only slow to start. Never while someone is using the hotspot.
+    if (staGaveUp && !haveIp && !s.ssid.empty() && millis() - staGaveUpMs > STA_RETRY_MS &&
+        millis() - phoneSeenMs > STA_RETRY_MS) {
+      ESP_LOGI(TAG, "trying the saved Wi-Fi again");
+      staGaveUp = false;
+      staTries = 1;
+      staStartMs = millis();
+      esp_wifi_connect();
     }
     if (closeRequested || (apByHand && millis() - apOpenedMs > AP_BY_HAND_MS)) {
       closeRequested = false;
