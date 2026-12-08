@@ -26,6 +26,8 @@ namespace ota {
 // Each screen has its own update file, so it is only ever offered firmware built for it.
 #ifdef GC_KNOB18
 const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/knob18/ota.json";
+#elif defined(GC_43)
+const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/43/ota.json";
 #else
 const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/ota.json";
 #endif
@@ -144,7 +146,7 @@ static bool writeEnd(std::string& err) {
   // releases, so nobody can put back an old version with a problem that has since been fixed.
   esp_app_desc_t d = {};
   // Firmware for the other screen (7" or round) is signed too, but would leave this one blank:
-  // the project name stamped into the build ("victouch", "victouch-knob18") must match ours.
+  // the project name stamped into the build ("victouch", "victouch-43", "victouch-knob18") must match ours.
   if (esp_ota_get_partition_description(wPart, &d) == ESP_OK && strncmp(d.project_name, esp_app_get_description()->project_name, sizeof d.project_name) != 0) {
     err = std::string("that firmware is for a different screen (") + d.project_name + "), so it won't be installed";
     ESP_LOGW(TAG, "rejected update: %s", err.c_str());

@@ -1,4 +1,4 @@
-# Builds the firmware for both screens on every push. On main it also signs the
+# Builds the firmware for all three screens on every push. On main it also signs the
 # firmware and publishes docs/ (the install page, firmware files and ota.json) to
 # GitHub Pages, which is where screens look for updates.
 #
@@ -42,13 +42,14 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio cryptography
 
-      - name: Build both screens
+      - name: Build all screens
         run: pio run
 
       - name: Check the PC preview builds
         run: |
           sh sim/build.sh
           BOARD=knob18 sh sim/build.sh
+          BOARD=43 sh sim/build.sh
 
       - name: Sign and package
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

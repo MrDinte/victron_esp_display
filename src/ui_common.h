@@ -45,9 +45,15 @@ inline lv_color_t C_SOLAR, C_ACIN, C_BATT, C_LOAD, C_DC;  // the five parts of t
 inline lv_color_t C_GOOD, C_WARN, C_BAD;
 
 constexpr float IDLE_KW = 0.005f;  // 5 W: below this a flow counts as idle
-constexpr int W = board::SCREEN_W;
+#ifdef GC_43
+// The 4.3" uses the 7" layouts scaled by 25/32 (ui_scale.h): sizes in ui.cpp / ui_pages.cpp are
+// 7" pixels, and the screen is 1024 x 614 of them.
+constexpr int W = board::SCREEN_W * 32 / 25, H = board::SCREEN_H * 32 / 25;
+#else
+constexpr int W = board::SCREEN_W, H = board::SCREEN_H;
+#endif
 constexpr int TOP_H = 72, BOT_H = 64;
-constexpr int BODY_H = board::SCREEN_H - TOP_H - BOT_H;  // 464 on the 7"
+constexpr int BODY_H = H - TOP_H - BOT_H;  // 464 on the 7"
 
 /** Switch colours (index into PALETTE_NAMES), light or dark. Call before building the screen. */
 void applyPalette(int palette, bool light = false);

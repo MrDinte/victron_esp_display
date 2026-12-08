@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the firmware for both screens and writes the files for installing and updating them.
-# 7" (ESP32-S3-Touch-LCD-7B) into <out>/, round 1.8" knob (ESP32-S3-Knob-Touch-LCD-1.8) into <out>/knob18/:
+# 7" (ESP32-S3-Touch-LCD-7B) into <out>/, 4.3" (ESP32-S3-Touch-LCD-4.3) into <out>/43/,
+# round 1.8" knob (ESP32-S3-Knob-Touch-LCD-1.8) into <out>/knob18/:
 #   <out>/victouch-7b-<v>-bootloader.bin   \
 #   <out>/victouch-7b-<v>-partitions.bin    | first install over USB (web flasher
 #   <out>/victouch-7b-<v>-otadata.bin       | or esptool), see manifest.json
@@ -81,5 +82,6 @@ JSON
 }
 
 package waveshare_7b victouch-7b "$OUT" "Waveshare ESP32-S3-Touch-LCD-7B"
+package waveshare_43 victouch-43 "$OUT/43" "Waveshare ESP32-S3-Touch-LCD-4.3"
 package knob18 victouch-knob18 "$OUT/knob18" "Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
 rm -f "$TMPH" "$TMPH.h"

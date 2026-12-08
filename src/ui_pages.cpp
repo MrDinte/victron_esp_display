@@ -3,6 +3,7 @@
 #include <ctime>
 
 #include "ui_common.h"
+#include "ui_scale.h"  // last: scales the 7" layout for the 4.3"
 
 namespace ui {
 
@@ -171,8 +172,9 @@ static void makeChart(lv_obj_t* page, ChartBox& b, lv_chart_type_t type, int x, 
 /** Labels under the chart: one per point of a bar chart (centred on its group of bars, the way
  *  LVGL places them), or spread evenly under a line chart. */
 static void placeXLabels(ChartBox& b, int count, const char* const* texts) {
+  // real pixels here: read back from LVGL, and set with (lv_obj_set_pos), which isn't scaled
   const lv_coord_t x0 = lv_obj_get_x(b.chart), w = lv_obj_get_width(b.chart) - lv_obj_get_style_pad_right(b.chart, 0);
-  const lv_coord_t y = lv_obj_get_y(b.chart) + lv_obj_get_height(b.chart) + 6;
+  const lv_coord_t y = lv_obj_get_y(b.chart) + lv_obj_get_height(b.chart) + px(6);
   const bool bars = lv_chart_get_type(b.chart) == LV_CHART_TYPE_BAR && count > 1;
   const int gap = lv_obj_get_style_pad_column(b.chart, LV_PART_MAIN);
   const int blockW = bars ? (w - (count - 1) * gap) / count : 0;
@@ -184,7 +186,7 @@ static void placeXLabels(ChartBox& b, int count, const char* const* texts) {
     lv_obj_clear_flag(b.xlabels[i], LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(b.xlabels[i], texts[i]);
     const int cx = bars ? (w - blockW) * i / (count - 1) + blockW / 2 : (int)((i + 0.5f) * w / count);
-    lv_obj_set_pos(b.xlabels[i], x0 + cx - 40, y);
+    (lv_obj_set_pos)(b.xlabels[i], x0 + cx - px(40), y);
   }
 }
 
