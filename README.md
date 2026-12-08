@@ -7,7 +7,11 @@ off-grid or home system. It runs on two Waveshare screens:
 - **Round knob**: [ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/esp32-s3-knob-touch-lcd-1.8.htm) (360×360, touch and a rotary knob; also the black-case 1.8B)
 
 It reads your **GX device** (Cerbo GX, Ekrano GX, Venus GX, or a Raspberry Pi running
-Venus OS) over **MQTT** on your local Wi-Fi. No cloud and no VRM account needed.
+Venus OS) over **MQTT**, in one of two ways:
+
+- **On the same network:** straight from the GX device over your local Wi-Fi. No cloud and no VRM account needed.
+- **From anywhere, through VRM:** through Victron's VRM MQTT servers, so the screen can be at home
+  while the GX device is in the van or boat. Needs a VRM account and a VRM access token.
 
 ![7-inch screen](docs/images/screen-7b.png)
 
@@ -33,10 +37,18 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
 
 1. **Turn on MQTT on the GX device:** **Settings → Integrations → MQTT access** → on.
    On older Venus OS it's **Settings → Services → MQTT on LAN**.
-   - On Venus OS 3.50 and later, also check **Settings → General → Local network security**.
-     Choose **Unsecured**, or **Weak** and enter the GX password on VicTouch's settings page.
+   - On Venus OS 3.50 and later, also check **Settings → General → Access & Security → Local
+     network security profile**. Choose **Weak** and enter the GX password on VicTouch's settings
+     page, or **Unsecured**. **Secured** (the default on newer GX devices) doesn't work: it only
+     opens the encrypted port 8883.
    - Note the GX device's IP address (Settings → Ethernet or Wi-Fi), and give it a fixed
      address in your router.
+   - **Not on the same network?** Choose **From anywhere, through VRM** on the phone page instead.
+     Enter your VRM email, a VRM access token (make one at
+     [vrm.victronenergy.com/access-tokens](https://vrm.victronenergy.com/access-tokens)) and the
+     Portal ID (on the GX: Settings → VRM online portal). The GX device must be online in VRM with
+     MQTT access on. It then streams its live data to VRM while the screen is on, which uses
+     mobile data in a van or boat.
 2. **Install the firmware over USB** from the install page:
    **https://mrdinte.github.io/victron_touch_esp32_s3/** (use Chrome or Edge on a computer).
 3. **Set it up from your phone:**

@@ -62,20 +62,27 @@
     <h2>3. Turn on MQTT on the GX device</h2>
     <ol class="steps">
       <li>On the GX device (its screen, or Remote Console in VRM or a browser): <b>Settings → Integrations → MQTT access</b> → on. Older Venus OS: <b>Settings → Services → MQTT on LAN (plaintext)</b>.</li>
-      <li>Venus OS 3.50 and later: <b>Settings → General → Local network security</b>. Choose <b>Unsecured</b>, or <b>Weak</b> and type the GX password on the VicTouch settings page.</li>
+      <li>Venus OS 3.50 and later: <b>Settings → General → Access &amp; Security → Local network security profile</b> (some versions: <b>Settings → General → Network security profile</b>). Choose <b>Weak</b> and type the GX password on the VicTouch settings page, or <b>Unsecured</b>. <b>Secured</b> (the default on newer GX devices) doesn't work: it only opens the encrypted port.</li>
       <li>Note the GX device's IP address: <b>Settings → Ethernet</b> (or <b>Wi-Fi</b>). Give it a fixed address in your router so it doesn't change.</li>
     </ol>
+    <p class="help"><b>Screen and GX device on different networks</b> (for example the screen at home and the GX device in the van)? Use VRM instead: in step 4 choose <b>From anywhere, through VRM</b>. You need:</p>
+    <ol class="steps">
+      <li>The GX device online in VRM, with <b>Settings → Integrations → MQTT access</b> on (older Venus OS: <b>Settings → VRM online portal → VRM two-way communication</b>). The security profile doesn't matter for VRM.</li>
+      <li>A VRM access token: go to <a href="https://vrm.victronenergy.com/access-tokens">vrm.victronenergy.com/access-tokens</a>, press Add, give it a name like VicTouch and copy the token.</li>
+      <li>The <b>Portal ID</b>: on the GX device under <b>Settings → VRM online portal</b>, or in VRM under the system's <b>Settings → General</b>.</li>
+    </ol>
+    <p class="help">Through VRM, the GX device sends its live data over the internet all the time the screen is on. On mobile data, keep an eye on how much it uses.</p>
   </section>
 
   <section class="card">
     <h2>4. Set up the screen from your phone</h2>
     <ol class="steps">
       <li>The screen shows <b>Set up VicTouch</b>. On your phone, join the Wi-Fi called <b>VicTouch-Setup</b> (the 7" shows a QR code for it).</li>
-      <li>A setup page opens (if not, go to <b>http://192.168.4.1</b>). Choose the Wi-Fi the GX device is on, type its password and the GX device's IP address, then Save.</li>
+      <li>A setup page opens (if not, go to <b>http://192.168.4.1</b>). Choose your Wi-Fi and type its password. Then either type the GX device's IP address, or choose <b>From anywhere, through VRM</b> and enter your VRM email, access token and Portal ID. Save.</li>
       <li>The screen restarts, joins your Wi-Fi and finds the GX device by itself. Settings are then at the address shown on the 7" screen's <b>Settings &amp; info</b> page, or on the round screen's Settings page (turn the knob).</li>
     </ol>
     <p class="help">No GX device to hand? Tick <b>Show demo data instead</b> on the setup page to see the screen working with a made-up camper.</p>
-    <p class="help"><b>Screen says it can't reach the GX device?</b> The round screen's last page and the 7" Settings page show the reason: wrong IP address, MQTT switched off, or the GX wants its password (Local network security). With more than one GX device on the network, enter the right one's <b>Portal ID</b> (Settings → VRM online portal on the GX).</p>
+    <p class="help"><b>Screen says it can't reach the GX device?</b> The round screen's last page and the 7" Settings page show the reason: wrong IP address, MQTT switched off, the GX wants its password (Local network security), or through VRM: a wrong token or Portal ID. With more than one GX device on the network, enter the right one's <b>Portal ID</b> (Settings → VRM online portal on the GX).</p>
   </section>
 
   <section class="card">

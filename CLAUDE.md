@@ -25,7 +25,10 @@ CC BY-NC.
 - The owner is in Australia: **call the AC input "AC"**, not "Shore" ("we don't call it shore in
   Australia"). "AC" is the default name; Shore / Grid / Generator / "As the GX says" can be
   chosen on the phone page (System card).
-- Develop on branch `claude/keen-mayer-pk0hy0`; push there. No PR unless asked.
+- Develop on branch `claude/keen-mayer-pk0hy0`; push there.
+- **Merge to `main` without asking** once a change builds and CI passes (owner, 2026-12-08:
+  "stop asking me to merge your changes"). Do it through a PR merged with the GitHub API. A merge
+  to `main` publishes: raise `EH_VERSION` when screens should be offered the update.
 - OTA works the same way as GridCheck: signed, from GitHub Pages, checked at start and twice a day, red dot, **never auto-installs**.
 - Several colour palettes, each in dark and light.
 
@@ -46,10 +49,13 @@ sim/render_round.sh                     # knob
 
 ## Victron MQTT (dbus-flashmq on Venus OS)
 
-- Broker on the GX, port 1883. Turn on: Settings → Services → MQTT (Venus OS 3.x:
-  Settings → Integrations → MQTT). Venus OS 3.50+ "Local network security" profile must
-  be *Unsecured*, or *Weak* with the GX password (MQTT user name is ignored, the
-  password is the GX password).
+- Broker on the GX, port 1883. Turn on: Settings → Integrations → MQTT Access (v3.54-ish:
+  Settings → Services → MQTT Access; older: MQTT on LAN). Venus OS 3.50+ security profile is at
+  Settings → General → Access & Security → Local network security profile (some versions:
+  Settings → General → Network security profile). It must be *Weak* with the GX password, or
+  *Unsecured* (MQTT user name is ignored, the password is the GX password). *Secured* is the
+  default on new devices and only opens TLS port 8883, so VicTouch (plain 1883) can't connect.
+  A forgotten GX password on a Cerbo without a GX Touch means a USB-stick factory reset.
 - Topics: `N/<portal id>/<service>/<instance>/<path>`, payload `{"value": ...}`.
   `{"value": null}` = invalid/unknown. An empty payload = the device went away.
 - **Nothing is retained.** Data flows only while a keepalive is sent to
@@ -59,6 +65,19 @@ sim/render_round.sh                     # knob
 - Portal ID discovery: subscribe `N/+/system/0/Serial`, which flashmq publishes
   even without a keepalive. The portal ID can also be typed in the settings page.
 - Useful paths are listed in `victron::TOPICS` in `src/victron_store.cpp`.
+- **Through VRM (from anywhere)**, setting `link = LINK_VRM` (added 2026-12-08 at the owner's
+  request: "it needs to work on separate networks, the Cerbo GX using VRM portal"):
+  - Broker `mqtt<n>.victronenergy.com:8883`, TLS. n = sum of the portal ID's characters
+    (lower case) % 128 (`vrmBroker()` in `net.h`). The server is checked against Victron's CA
+    (`src/victron_ca.h`, `venus-ca.crt` from dbus-flashmq, MIT, valid until 2114).
+  - Log-in: user = VRM email, password = `Token <VRM access token>`
+    (tokens: https://vrm.victronenergy.com/access-tokens). The VRM password log-in is deprecated.
+  - The portal ID is required: VRM servers refuse wide wildcards like `N/+/system/0/Serial`, so
+    discovery is skipped. Topics and keepalive are the same as local.
+  - GX side: online in VRM, MQTT access on (older Venus OS: VRM two-way communication).
+    The security profile doesn't matter. While a keepalive runs, the GX streams to VRM, which
+    uses mobile data in a van.
+  - Not yet tested against the real servers: the cloud container can't reach port 8883.
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
@@ -109,38 +128,47 @@ sim/render_round.sh                     # knob
 ## Status (session 2, 2026-12-08)
 
 **Both firmwares build** (7": 41% flash, 15% RAM; knob: 39% flash) with no warnings in our
-code. Not yet run on real hardware or against a real GX device: everything is checked in
-the PC preview only. GitHub Actions builds both on every push.
+code. GitHub Actions builds both on every push.
+
+**First hardware test (2026-12-08):** the owner installed 0.1.0 on the **round knob screen**
+and it works with their Cerbo GX over local MQTT on the same Wi-Fi. The 7" isn't in use yet.
+The VRM connection (0.2.0) is not tested yet.
 
 Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18`, version 0.1.0, MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
+- [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
 - [x] README, TECH_NOTES, THIRD_PARTY rewritten for VicTouch; `docs/images/screen-7b.png`, `screen-knob18.png`
 
 ## Next steps
 
-1. Branch builds pass in GitHub Actions (first green run: 2bf521b).
-2. Owner: merge to `main` and set Pages source to GitHub Actions
-   (see below). The `SIGNING_KEY` secret is already added. The first `main` run publishes the install page and firmware.
-3. First test on real hardware with a real GX device. Things to watch:
+1. Done: merged to `main` (MrDinte/victron_touch_esp32_s3#1, 2026-12-08). Pages source is GitHub Actions.
+   The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
+   screens; both published app files were checked with `tools/sign.py verify` against the new key.
+2. Keep working on `claude/keen-mayer-pk0hy0`. Release = raise `EH_VERSION`, then merge to `main`.
+3. First test on real hardware with a real GX device (the owner installed 0.1.0 on 2026-12-08). Things to watch:
+   - the VRM connection (TLS to mqtt<n>.victronenergy.com, token log-in, data flowing), and how much
+     mobile data the GX uses while the screen is on
    - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
    - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
    - DC loads: `system/0/Dc/System/Power` only exists if the GX has a DC system measurement (a
      SmartShunt in DC-meter mode, or "Has DC system" on). Otherwise DC loads show "Not measured"
    - tank `Remaining` is in m3 (shown x1000 as litres); temperature types and tank fluid codes
    - the AC input type from `settings/0/Settings/SystemSetup/AcInput1` (only used for "As the GX says")
-4. Ideas not done yet: a VRM/remote option, alarms page, switching the inverter mode from the
-   screen (would need `W/` topics, deliberately read-only for now), MQTT over TLS (port 8883).
+4. Ideas not done yet: alarms page, switching the inverter mode from the screen (would need `W/`
+   topics, deliberately read-only for now), local MQTT over TLS (port 8883, for the "Secured"
+   profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
+   to save the van's mobile data.
 
 ## What the owner has to do (tell them when the build works)
 
 - [x] Repo secret `SIGNING_KEY` added by the owner (2026-12-08) = the whole text of the VicTouch
   private key, made in session 2. The owner keeps a backup copy; the container copy was deleted.
-- Settings → Pages → Source: GitHub Actions. Merge to main to publish.
+- [x] Settings → Pages → Source: GitHub Actions; merged to main; install page live (2026-12-08).
 - On the GX: turn on MQTT. Set Local network security to Unsecured, or Weak and enter the GX password on the VicTouch phone page.
 - First install over USB from the web installer page; updates then come over the air.
 
@@ -200,11 +228,11 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   - Units: `Live` holds power in kW and NAN = unknown.
 
 ### Settings (`src/net.h`, NVS namespace `vt`)
-- Fields: ssid, pass, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
+- Fields: ssid, pass, link (0 local, 1 VRM), vrmUser, vrmToken, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
   Sydney), brightness 80, PIN salt/hash, acName (index into `AC_NAMES`: 0 AC (default) / 1 Shore / 2 Grid / 3 Generator / 4 as the GX says),
   lowSoc 20, celsius, palette, theme (0 dark, 1 light, 2 auto by night hours), dimAfterMin 5,
   dimLevel 10, nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
-- NVS keys: ssid pass host port muser mpass portal demo tz bright acname lowsoc celsius palette
+- NVS keys: ssid pass link vrmuser vrmtok host port muser mpass portal demo tz bright acname lowsoc celsius palette
   theme dimafter dimlevel nightdim nstart nend psalt phash updurl.
 - On the phone page, typing `-` as the MQTT password clears it; leaving it blank keeps the old one.
   The portal ID must be hex. The setup hotspot is `VicTouch-Setup` (192.168.4.1) and the hostname is `victouch`.

@@ -244,6 +244,10 @@ int main(int argc, char** argv) {
   (void)td;
   L.house = L.acLoad + (std::isnan(L.dcLoad) ? 0 : L.dcLoad);
 
+  if (getenv("SIM_VRM")) {  // reached through VRM instead of the local network
+    S.link = LINK_VRM, S.vrmUser = "me@example.com", S.vrmToken = "x", S.portalId = "c0619ab12345";
+    snprintf(L.portal, sizeof L.portal, "%s", S.portalId.c_str());
+  }
   if (getenv("SIM_SHORE_NAME")) S.acName = (uint8_t)atoi(getenv("SIM_SHORE_NAME"));
   if (getenv("SIM_PALETTE")) S.palette = (uint8_t)atoi(getenv("SIM_PALETTE"));
   if (getenv("SIM_LIGHT")) S.theme = 1;

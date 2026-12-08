@@ -9,14 +9,21 @@
 #include <cstdint>
 #include <string>
 
+/** How the screen reaches the GX device (Settings::link). */
+inline constexpr uint8_t LINK_LOCAL = 0;  // straight to the GX's own MQTT broker, on the same network
+inline constexpr uint8_t LINK_VRM = 1;    // through Victron's VRM MQTT servers, from anywhere with internet
+
 struct Settings {
   std::string ssid, pass;  // Wi-Fi
   // the Victron GX device (Cerbo GX, Ekrano, Venus GX...)
-  std::string host;        // its IP address
+  uint8_t link = LINK_LOCAL;
+  std::string vrmUser;     // LINK_VRM: the VRM log-in (email address)
+  std::string vrmToken;    // LINK_VRM: a VRM access token (never shown on the page again)
+  std::string host;        // LINK_LOCAL: its IP address
   uint16_t mqttPort = 1883;
   std::string mqttUser;    // usually empty
   std::string mqttPass;    // the GX password, when Local network security is "Weak"
-  std::string portalId;    // VRM portal id; "" = use the first GX device that announces itself
+  std::string portalId;    // VRM portal id; "" = use the first GX device that announces itself (local only)
   bool demo = false;       // show simulated data
   std::string tz = "AEST-10AEDT,M10.1.0,M4.1.0/3";  // POSIX time zone (default Sydney/Melbourne)
   uint8_t brightness = 80;
@@ -43,6 +50,18 @@ inline const char* const THEME_NAMES[3] = {"Dark", "Light", "Auto"};
 /** Names for the AC input, index = Settings::acName. */
 inline constexpr int AC_NAME_CHOICES = 5;
 inline const char* const AC_NAMES[AC_NAME_CHOICES] = {"AC", "Shore", "Grid", "Generator", "As the GX says"};
+/** The GX connection has what it needs: an IP address, or (VRM) a portal ID, email and token. */
+inline bool gxSetUp(const Settings& s) {
+  return s.link == LINK_VRM ? !s.portalId.empty() && !s.vrmUser.empty() && !s.vrmToken.empty() : !s.host.empty();
+}
+/** Victron's MQTT server for a VRM portal ID: mqtt<sum of its characters % 128>.victronenergy.com
+ *  (the rule from victronenergy/dbus-flashmq). */
+inline std::string vrmBroker(const std::string& portalId) {
+  unsigned sum = 0;
+  for (char c : portalId)
+    if (c != ' ') sum += (unsigned char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+  return "mqtt" + std::to_string(sum % 128) + ".victronenergy.com";
+}
 /** Should the screen be light right now? (Auto: light outside the night hours.) */
 bool themeIsLight(const Settings& s);
 /** Timeout choices offered on screen and on the phone page (minutes; 0 = always on). */

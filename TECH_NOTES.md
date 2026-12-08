@@ -117,11 +117,28 @@ Being honest about the limits:
 - **The GX password is stored on the screen** (in its settings memory, like the Wi-Fi
   password). It is never shown on the phone page; typing `-` in the box clears it.
 
+### Through VRM (from anywhere)
+
+- The screen connects to Victron's own MQTT server for the system
+  (`mqtt<n>.victronenergy.com`, port 8883) **over TLS**, and checks the server's certificate
+  against Victron's certificate authority (built into the firmware, `src/victron_ca.h`, from
+  victronenergy/dbus-flashmq) before it sends the log-in. Nobody on the screen's network or
+  the GX device's network can read the data or the token.
+- It logs in with the VRM email and a **VRM access token** (`Token <token>`), not the VRM
+  password. The token is stored on the screen like the Wi-Fi password and is never shown on
+  the phone page. It can be deleted in VRM at any time, which cuts the screen off.
+- A token is as strong as the VRM account it belongs to: with "Full control" on a system, it
+  could also *write* to it. VicTouch never does (still read-only), but keep the screen and its
+  PIN safe, and delete the token in VRM if the screen is lost.
+- Nothing has to be opened on the GX device's network: the GX device connects out to VRM by itself.
+
 ## Checklist for owners
 
 - Set a settings PIN (6 to 8 digits) on the phone page.
 - Use a strong password on your home Wi-Fi.
-- Don't port-forward anything to the screen or the GX device.
+- Don't port-forward anything to the screen or the GX device. To see the GX device from
+  elsewhere, use VRM (above) instead.
+- Through VRM: give VicTouch its own access token, so you can delete just that one.
 - On the GX, set Local network security to **Weak** (with a password) rather than Unsecured, if
   everything else you use works with it.
 - Leave the update address on the phone page at its default unless you build your own
