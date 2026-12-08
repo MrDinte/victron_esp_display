@@ -62,7 +62,7 @@
     <h2>3. Turn on MQTT on the GX device</h2>
     <ol class="steps">
       <li>On the GX device (its screen, or Remote Console in VRM or a browser): <b>Settings → Integrations → MQTT access</b> → on. Older Venus OS: <b>Settings → Services → MQTT on LAN (plaintext)</b>.</li>
-      <li>Venus OS 3.50 and later: <b>Settings → General → Local network security</b>. Choose <b>Unsecured</b>, or <b>Weak</b> and type the GX password on the VicTouch settings page.</li>
+      <li>Venus OS 3.50 and later: <b>Settings → General → Access &amp; Security → Local network security profile</b> (some versions: <b>Settings → General → Network security profile</b>). Choose <b>Weak</b> and type the GX password on the VicTouch settings page, or <b>Unsecured</b>. <b>Secured</b> (the default on newer GX devices) doesn't work: it only opens the encrypted port.</li>
       <li>Note the GX device's IP address: <b>Settings → Ethernet</b> (or <b>Wi-Fi</b>). Give it a fixed address in your router so it doesn't change.</li>
     </ol>
   </section>

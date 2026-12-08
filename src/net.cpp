@@ -351,7 +351,7 @@ static std::string page(const std::string& message, bool good) {
        "'><div class=chk><input type=checkbox id=demo name=demo value=1" + (s.demo ? " checked" : "") +
        "><label for=demo style='margin:0'>Show demo data instead</label></div>"
        "<p class=help>On the GX device switch on <b>Settings, Integrations, MQTT access</b> (older versions: Settings, Services, MQTT on LAN). "
-       "From Venus OS 3.50, <b>Settings, General, Local network security</b> must be <b>Unsecured</b>, or <b>Weak</b> with the GX password entered above. "
+       "From Venus OS 3.50, <b>Settings, General, Access &amp; Security, Local network security profile</b> must be <b>Weak</b> with the GX password entered above, or <b>Unsecured</b>. <b>Secured</b> doesn't work. "
        "The screen only reads; it never changes anything on your system.</p></div>";
 
   h += "<div class=card><h2>System</h2><label for=acname>Call the AC input</label><select id=acname name=acname>";

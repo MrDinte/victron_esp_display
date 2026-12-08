@@ -46,10 +46,13 @@ sim/render_round.sh                     # knob
 
 ## Victron MQTT (dbus-flashmq on Venus OS)
 
-- Broker on the GX, port 1883. Turn on: Settings → Services → MQTT (Venus OS 3.x:
-  Settings → Integrations → MQTT). Venus OS 3.50+ "Local network security" profile must
-  be *Unsecured*, or *Weak* with the GX password (MQTT user name is ignored, the
-  password is the GX password).
+- Broker on the GX, port 1883. Turn on: Settings → Integrations → MQTT Access (v3.54-ish:
+  Settings → Services → MQTT Access; older: MQTT on LAN). Venus OS 3.50+ security profile is at
+  Settings → General → Access & Security → Local network security profile (some versions:
+  Settings → General → Network security profile). It must be *Weak* with the GX password, or
+  *Unsecured* (MQTT user name is ignored, the password is the GX password). *Secured* is the
+  default on new devices and only opens TLS port 8883, so VicTouch (plain 1883) can't connect.
+  A forgotten GX password on a Cerbo without a GX Touch means a USB-stick factory reset.
 - Topics: `N/<portal id>/<service>/<instance>/<path>`, payload `{"value": ...}`.
   `{"value": null}` = invalid/unknown. An empty payload = the device went away.
 - **Nothing is retained.** Data flows only while a keepalive is sent to

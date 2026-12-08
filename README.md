@@ -33,8 +33,10 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
 
 1. **Turn on MQTT on the GX device:** **Settings → Integrations → MQTT access** → on.
    On older Venus OS it's **Settings → Services → MQTT on LAN**.
-   - On Venus OS 3.50 and later, also check **Settings → General → Local network security**.
-     Choose **Unsecured**, or **Weak** and enter the GX password on VicTouch's settings page.
+   - On Venus OS 3.50 and later, also check **Settings → General → Access & Security → Local
+     network security profile**. Choose **Weak** and enter the GX password on VicTouch's settings
+     page, or **Unsecured**. **Secured** (the default on newer GX devices) doesn't work: it only
+     opens the encrypted port 8883.
    - Note the GX device's IP address (Settings → Ethernet or Wi-Fi), and give it a fixed
      address in your router.
 2. **Install the firmware over USB** from the install page:
