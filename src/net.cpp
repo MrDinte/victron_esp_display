@@ -38,10 +38,10 @@ static volatile uint32_t version = 1;
 static volatile bool ap = false, apBecauseNoWifi = false, haveIp = false;
 // "Change Wi-Fi" on the screen: open the setup hotspot now, even while on Wi-Fi
 static volatile bool apByHand = false, openRequested = false, closeRequested = false;
-static uint32_t apOpenedMs = 0;
+static volatile uint32_t apOpenedMs = 0;  // hand-opened hotspot: opened, or last seen with a phone on it
 // why the last Wi-Fi attempt failed (ESP-IDF disconnect reason; 0 = none / connected)
 static volatile uint8_t lastReason = 0;
-static constexpr uint32_t AP_BY_HAND_MS = 10 * 60 * 1000;  // closes itself after 10 minutes
+static constexpr uint32_t AP_BY_HAND_MS = 10 * 60 * 1000;  // closes itself 10 minutes after the last phone left
 static char ipStr[16] = "";
 static uint32_t staStartMs = 0, connectedSinceMs = 0;
 static std::vector<std::string> networks;
@@ -68,6 +68,12 @@ void openSetupHotspot() {
 }
 void closeSetupHotspot() { closeRequested = true; }
 bool setupHotspotByHand() { return apByHand; }
+bool setupHotspotReady() { return apByHand && ap; }
+int setupHotspotMinutesLeft() {
+  if (!apByHand) return 0;
+  const uint32_t gone = millis() - apOpenedMs;
+  return gone >= AP_BY_HAND_MS ? 0 : (int)((AP_BY_HAND_MS - gone + 59999) / 60000);
+}
 bool connected() { return haveIp; }
 static std::string plainQuotes(const std::string& in);
 std::string ssidInUse() {
@@ -348,7 +354,11 @@ static std::string page(const std::string& message, bool good) {
   }
   h += "</datalist><label for=pass>Password</label><input id=pass name=pass type=password placeholder='";
   h += s.pass.empty() ? "Wi-Fi password" : "Saved - leave blank to keep";
-  h += "'></div>";
+  h += "'>";
+  if (ap)
+    h += "<p class=help>You're on the screen's own hotspot, which has no internet. If your phone offers to switch back to "
+         "another Wi-Fi, choose to stay connected until you've pressed Save.</p>";
+  h += "</div>";
 
   const bool vrm = s.link == LINK_VRM;
   h += std::string("<div class=card><h2>Victron GX device</h2><label for=link>Connect</label><select id=link name=link>"
@@ -994,6 +1004,11 @@ static void watchTask(void*) {
         scan();
         startAP(false);
       }
+    }
+    // A phone on the hand-opened hotspot keeps it open: the 10 minutes start when the last one leaves.
+    if (ap && apByHand) {
+      wifi_sta_list_t phones;
+      if (esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0) apOpenedMs = millis();
     }
     if (closeRequested || (apByHand && millis() - apOpenedMs > AP_BY_HAND_MS)) {
       closeRequested = false;

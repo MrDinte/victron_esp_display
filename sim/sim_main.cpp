@@ -116,6 +116,8 @@ static bool simHotspot = std::getenv("SIM_HOTSPOT") != nullptr;
 void openSetupHotspot() { simHotspot = true; }
 void closeSetupHotspot() { simHotspot = false; }
 bool setupHotspotByHand() { return simHotspot; }
+bool setupHotspotReady() { return simHotspot && !std::getenv("SIM_HOTSPOT_STARTING"); }
+int setupHotspotMinutesLeft() { return simHotspot ? 10 : 0; }
 }  // namespace net
 
 namespace ota {

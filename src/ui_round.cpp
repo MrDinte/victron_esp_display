@@ -42,7 +42,7 @@ static lv_obj_t *tSolar, *tAcIn, *tAcInName, *tUsed, *tChg, *tDis;
 // Settings
 static lv_obj_t *xAddr, *xWifi, *xPal, *xTheme, *xFw, *xReset;
 // "Change Wi-Fi": the setup hotspot is open; a QR code for the phone to join it
-static lv_obj_t* wifiBox;
+static lv_obj_t *wifiBox, *wifiCard, *wifiSteps, *wifiWait, *wifiClose;
 // This screen
 static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dWifi, *dUp;
 // Connection: each link from Wi-Fi to the GX device, with a coloured dot
@@ -480,7 +480,9 @@ static void buildWifiBox(lv_obj_t* scr) {
   lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_CLICKABLE);  // keep touches off the page underneath
   centred(wifiBox, &lv_font_montserrat_20, C_INK, 30, "Change Wi-Fi");
   // QR code to join the hotspot: always black on white, so any phone camera reads it
-  lv_obj_t* card = plain(wifiBox);
+  // shown only once the hotspot is really up: a phone that scans too early finds no network
+  // and goes back to its own Wi-Fi
+  lv_obj_t* card = wifiCard = plain(wifiBox);
   lv_obj_set_size(card, 146, 146);
   lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 60);
   lv_obj_set_style_radius(card, 12, 0);
@@ -490,12 +492,15 @@ static void buildWifiBox(lv_obj_t* scr) {
   static const char JOIN[] = "WIFI:T:nopass;S:" AP_NAME_STR ";;";
   lv_qrcode_update(qr, JOIN, sizeof JOIN - 1);
   lv_obj_center(qr);
-  lv_obj_t* steps = centred(wifiBox, &lv_font_montserrat_14, C_MUTED, 212, "");
+  lv_obj_t* steps = wifiSteps = centred(wifiBox, &lv_font_montserrat_14, C_MUTED, 212, "");
   lv_obj_set_width(steps, 290);
   lv_obj_align(steps, LV_ALIGN_TOP_MID, 0, 212);
-  lv_label_set_text_fmt(steps, "Scan with your phone to join\n#%s " AP_NAME_STR "#, then pick\nthe new Wi-Fi and Save.\nNo page? Open #%s 192.168.4.1#", hx(C_INK), hx(C_INK));
-  lv_obj_t* close = pill(wifiBox, 120, 290, [](lv_event_t*) { net::closeSetupHotspot(); });
-  lv_label_set_text(close, "Close");
+  lv_label_set_text_fmt(steps,
+                        "Scan to join #%s " AP_NAME_STR "#\nPhone says no internet? Stay on it.\nPick the new Wi-Fi and Save.\nNo page? Open #%s 192.168.4.1#",
+                        hx(C_INK), hx(C_INK));
+  wifiWait = centred(wifiBox, &lv_font_montserrat_16, C_MUTED, 150, "Starting the hotspot...\nThe code shows when\nit's ready to join.");
+  wifiClose = pill(wifiBox, 150, 290, [](lv_event_t*) { net::closeSetupHotspot(); });
+  lv_label_set_text(wifiClose, "Close");
   lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -804,8 +809,16 @@ void update() {
   const bool ok = fresh(l);
 
   // "Change Wi-Fi" hotspot open
-  if (net::setupHotspotByHand()) lv_obj_clear_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
+  if (net::setupHotspotByHand()) {
+    lv_obj_clear_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
+    const bool ready = net::setupHotspotReady();
+    for (lv_obj_t* o : {wifiCard, wifiSteps}) ready ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    ready ? lv_obj_add_flag(wifiWait, LV_OBJ_FLAG_HIDDEN) : lv_obj_clear_flag(wifiWait, LV_OBJ_FLAG_HIDDEN);
+    if (ready) lv_label_set_text_fmt(wifiClose, "Close  (%d min)", net::setupHotspotMinutesLeft());
+    else lv_label_set_text(wifiClose, "Cancel");
+  } else {
+    lv_obj_add_flag(wifiBox, LV_OBJ_FLAG_HIDDEN);
+  }
 
   // page dots: the current one wider
   int x = C - (PAGES * 6 + (PAGES - 1) * 6 + 10) / 2;

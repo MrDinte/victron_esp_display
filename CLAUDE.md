@@ -138,7 +138,7 @@ Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
 - [x] 7" UI (Now, Battery, Solar, AC, Tanks & temps, Today, History, Settings & info) + setup card with QR
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
-- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM), MicroLink/Tailscale removed
+- [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -282,6 +282,12 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - Connection rows: Wi-Fi, Address, Internet, GX device (IP:port), MQTT (msgs/min), Data (portal, age),
   plus the last problem text.
 - "Change Wi-Fi" opens the hotspot and shows a QR code for `WIFI:T:nopass;S:VicTouch-Setup;;`.
+  Since 0.2.1 (owner: "it doesn't give time to join before rejoining old wifi"): the QR shows only
+  once the hotspot is really up (`net::setupHotspotReady()`; the network scan first takes a few
+  seconds, and a phone that scanned early found nothing and went back to its own Wi-Fi). The
+  hotspot stays open while a phone is on it and closes 10 minutes after the last one leaves; the
+  Close button shows the minutes left. The overlay and the phone page tell people to stay on
+  the hotspot when the phone says it has no internet.
 
 ### Fonts
 - `eh_num_76/56`: digits . - % : en dash and a few letters. `eh_icons_44/28`: Font Awesome 5 Free solid icons:
