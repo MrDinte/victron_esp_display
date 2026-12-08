@@ -1,2 +1,87 @@
-# victron_touch_esp32_s3
-Interface for Both my round touch screen and 7inch variants
+# VicTouch: a Victron dashboard for Waveshare ESP32-S3 screens
+
+A touch-screen dashboard for a Victron system: a campervan, caravan, boat, or an
+off-grid or home system. It runs on two Waveshare screens:
+
+- **7"**: [ESP32-S3-Touch-LCD-7B](https://www.waveshare.com/esp32-s3-touch-lcd-7b.htm) (1024×600, touch)
+- **Round knob**: [ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/esp32-s3-knob-touch-lcd-1.8.htm) (360×360, touch and a rotary knob; also the black-case 1.8B)
+
+It reads your **GX device** (Cerbo GX, Ekrano GX, Venus GX, or a Raspberry Pi running
+Venus OS) over **MQTT** on your local Wi-Fi. No cloud and no VRM account needed.
+
+![7-inch screen](docs/images/screen-7b.png)
+
+![Round knob screen](docs/images/screen-knob18.png)
+
+## What it shows
+
+- **Now**: battery charge and power, solar, AC input, AC loads and DC loads, with animated flows
+- **Battery**: charge, voltage, current, power, time to go, Ah used, temperature, today's in/out and lowest/highest charge
+- **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
+- **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
+- **Tanks & temperatures**: fresh/grey/black water, fuel, LPG, plus temperature and humidity sensors
+- **Today** and **History** (7"): energy in and out today, the last 24 hours, and 7 or 30 days
+- **Settings**: colours, theme, dimming, firmware updates
+
+The AC input is called **AC** on the screen. On the phone settings page you can call it
+Shore, Grid or Generator instead, or use whatever the GX device says.
+
+**Colours:** four palettes (Victron, Sunset, Forest, Mono), each in dark and light, plus an
+**Auto** theme that goes dark overnight. Change them on the screen or from your phone.
+
+## Install
+
+1. **Turn on MQTT on the GX device:** **Settings → Integrations → MQTT access** → on.
+   On older Venus OS it's **Settings → Services → MQTT on LAN**.
+   - On Venus OS 3.50 and later, also check **Settings → General → Local network security**.
+     Choose **Unsecured**, or **Weak** and enter the GX password on VicTouch's settings page.
+   - Note the GX device's IP address (Settings → Ethernet or Wi-Fi), and give it a fixed
+     address in your router.
+2. **Install the firmware over USB** from the install page:
+   **https://mrdinte.github.io/victron_touch_esp32_s3/** (use Chrome or Edge on a computer).
+3. **Set it up from your phone:**
+   - Join the Wi-Fi **VicTouch-Setup** (the 7" shows a QR code for it). The settings page
+     opens; if not, go to http://192.168.4.1.
+   - Choose your Wi-Fi, enter the GX device's IP address and Save. The screen finds the
+     GX device by itself.
+   - No GX device to hand? Tick **Show demo data instead**.
+
+The settings page is also at the screen's address on your network (shown on the screen),
+with a JSON feed at `/api/live` for scripts or Home Assistant.
+
+## Updates
+
+After the first USB install, updates come over Wi-Fi. The screen checks at start-up and
+twice a day; when a new version is out, a red dot appears on the 7" settings button. It
+**never installs by itself**: tap Firmware on the Settings page (or Install on the phone
+page) to update. Every update is signed, and the screen refuses anything not signed with
+the project's key. If a new version fails to start, the screen rolls back to the old one.
+
+## Building
+
+- PlatformIO with ESP-IDF 5.3 and LVGL 8.4:
+  ```bash
+  pio run -e waveshare_7b
+  ```
+  ```bash
+  pio run -e knob18
+  ```
+- **PC preview** (renders every page to `sim/out/*.png` with the real UI code, no hardware):
+  ```bash
+  sh sim/build.sh && sh sim/render.sh
+  ```
+  ```bash
+  BOARD=knob18 sh sim/build.sh && sh sim/render_round.sh
+  ```
+- **Releases:** raise `EH_VERSION` in `platformio.ini` and push to `main`. GitHub Actions
+  builds both screens, signs them with the `SIGNING_KEY` secret and publishes `docs/`
+  (install page, firmware, `ota.json`) to GitHub Pages. To do it by hand:
+  ```bash
+  sh tools/package.sh
+  ```
+
+Project notes for development are in [CLAUDE.md](CLAUDE.md). Technical notes are in
+[TECH_NOTES.md](TECH_NOTES.md), and third-party licences in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+VicTouch is not made by or affiliated with Victron Energy. Victron, Cerbo GX and VRM are
+their trademarks.

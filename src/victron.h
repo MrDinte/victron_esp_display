@@ -1,0 +1,72 @@
+// Reads a Victron system from its GX device (Cerbo GX, Ekrano, Venus GX, a Raspberry Pi
+// running Venus OS...) over MQTT on the local network.
+//
+// On the GX device: Settings > Integrations > MQTT access (older versions: Settings >
+// Services > MQTT on LAN). From Venus OS 3.50, Settings > General > Local network security
+// must allow it ("Unsecured", or "Weak" with the GX password entered on the phone page).
+//
+// How it works (Victron's dbus-flashmq): every value on the GX's D-Bus is published as
+//   N/<portal id>/<service>/<instance>/<path>   payload {"value": ...}
+// The GX only publishes while a client sends R/<portal id>/keepalive at least every 60 s.
+// It always announces N/<portal id>/system/0/Serial, which is how the portal id is found.
+#pragma once
+
+#include <string>
+
+#include "model.h"
+
+namespace victron {
+/** Start the MQTT task. It follows the settings (GX address, login, portal id, demo). */
+void begin();
+/** For the phone page and the Connection page: "connected", "connecting to 192.168.1.20...", "wrong password". */
+std::string status();
+/** Connected to the GX device's MQTT broker. */
+bool connected();
+/** Messages received in the last minute (shows the data is flowing). */
+int messagesPerMinute();
+
+// ---- the parts below are plain C++ so the PC test (sim/) can use them --------------
+
+/** Latest value of each D-Bus path we follow, keyed by "<service>/<instance>/<path>". */
+class Store {
+ public:
+  explicit Store(int capacity = 320);
+  ~Store();
+  /** Remember one message. topic = "<service>/<instance>/<path>"; payload = the JSON text (may be empty). */
+  void put(const char* topic, int topicLen, const char* payload, int payloadLen, uint32_t nowMs);
+  /** Forget everything (new GX device). */
+  void clear();
+  /** Forget values not refreshed for `maxAgeMs` (devices that were removed). */
+  void expire(uint32_t nowMs, uint32_t maxAgeMs);
+  /** Fill `out` from what is known. Doesn't touch ok/updatedMs/error. */
+  void compose(Live& out) const;
+
+  float num(const char* key) const;
+  const char* str(const char* key) const;
+  int count() const { return used; }
+
+ private:
+  struct Entry {
+    char key[72];
+    char str[30];
+    float num;
+    uint32_t ms;
+  };
+  Entry* e;
+  int cap, used = 0;
+  int find(const char* key) const;
+  /** Instance numbers seen for a service, e.g. all "solarcharger/<n>/...". */
+  int instances(const char* service, int* out, int max) const;
+  float numOf(const char* service, int inst, const char* path) const;
+  const char* strOf(const char* service, int inst, const char* path) const;
+};
+
+/** {"value": 12.5} -> 12.5; {"value": null} / empty -> NAN. Strings go to `s` (may be null). */
+float parseValue(const char* payload, int len, char* s, int sLen);
+
+/** The topics to follow, after "N/<portal id>/". */
+extern const char* const TOPICS[];
+}  // namespace victron
+
+/** Simulated system for demo mode: a caravan or boat with solar, shore power, tanks. */
+void demoFill(Live& out);

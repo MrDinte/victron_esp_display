@@ -1,0 +1,85 @@
+# Builds the firmware for both screens on every push. On main it also signs the
+# firmware and publishes docs/ (the install page, firmware files and ota.json) to
+# GitHub Pages, which is where screens look for updates.
+#
+# One-time setup in the repo settings:
+#   - Secrets and variables > Actions > New repository secret: SIGNING_KEY = the whole
+#     text of keys/signing_key.pem (VicTouch's own key; its public half is src/signing_pub.h).
+#   - Pages > Build and deployment > Source: GitHub Actions.
+# Screens only offer an update when the version in platformio.ini (EH_VERSION) goes up.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio cryptography
+
+      - name: Build both screens
+        run: pio run
+
+      - name: Check the PC preview builds
+        run: |
+          sh sim/build.sh
+          BOARD=knob18 sh sim/build.sh
+
+      - name: Sign and package
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          SIGNING_KEY_PEM: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY_PEM" ]; then
+            echo "::error::Add the SIGNING_KEY secret (see the top of .github/workflows/build.yml)"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$SIGNING_KEY_PEM" > "$RUNNER_TEMP/signing_key.pem"
+          SIGNING_KEY="$RUNNER_TEMP/signing_key.pem" sh tools/package.sh docs/firmware
+          rm -f "$RUNNER_TEMP/signing_key.pem"
+
+      - name: Upload the site
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
