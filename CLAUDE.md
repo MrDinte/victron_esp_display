@@ -81,7 +81,8 @@ sim/render_round.sh                     # knob
   - GX side: online in VRM, MQTT access on (older Venus OS: VRM two-way communication).
     The security profile doesn't matter. While a keepalive runs, the GX streams to VRM, which
     uses mobile data in a van.
-  - Not yet tested against the real servers: the cloud container can't reach port 8883.
+  - **Works** (owner, 2026-12-08, knob on 0.2.2: "its now working via vrm and different wifi"): the
+    screen on a different Wi-Fi from the Cerbo, reading it through VRM.
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
@@ -136,7 +137,8 @@ code. GitHub Actions builds both on every push.
 
 **First hardware test (2026-12-08):** the owner installed 0.1.0 on the **round knob screen**
 and it works with their Cerbo GX over local MQTT on the same Wi-Fi. The 7" isn't in use yet.
-The VRM connection (0.2.0) is not tested yet.
+Later the same day the VRM connection worked too, with the screen on a different Wi-Fi from the Cerbo,
+and the on-screen Wi-Fi change (0.2.2) was used to join it.
 
 Done:
 - [x] GridCheck base, MQTT client/store/demo, net/settings page, data logger
@@ -153,10 +155,10 @@ Done:
 1. Done: merged to `main` (MrDinte/victron_touch_esp32_s3#1, 2026-12-08). Pages source is GitHub Actions.
    The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
    screens; both published app files were checked with `tools/sign.py verify` against the new key.
-2. Everything lives on `main`; the old `claude/keen-mayer-pk0hy0` branch was merged and deleted. Release = raise `EH_VERSION`, then merge to `main`.
+2. Everything lives on `main`. The old `claude/keen-mayer-pk0hy0` branch is fully merged; the session
+   wasn't allowed to delete it, so the owner deletes it on GitHub (Branches page). Release = raise `EH_VERSION`, then merge to `main`.
 3. First test on real hardware with a real GX device (the owner installed 0.1.0 on 2026-12-08). Things to watch:
-   - the VRM connection (TLS to mqtt<n>.victronenergy.com, token log-in, data flowing), and how much
-     mobile data the GX uses while the screen is on
+   - how much mobile data the GX uses while the screen is on through VRM (VRM itself works)
    - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
    - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
    - DC loads: `system/0/Dc/System/Power` only exists if the GX has a DC system measurement (a
