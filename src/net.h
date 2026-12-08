@@ -76,12 +76,17 @@ uint32_t settingsVersion();
 bool apMode();             // setup hotspot is running
 /** Why Wi-Fi isn't working, in plain words ("Wrong Wi-Fi password"), or "" (connected, or just trying). */
 std::string wifiProblem(bool brief);
-/** "Change Wi-Fi" on the screen: open the setup hotspot now (it closes after 10 minutes,
- *  on closeSetupHotspot(), or when new Wi-Fi is saved and the screen restarts). */
+/** "Change Wi-Fi" on the screen: open the setup hotspot now. It stays open while a phone is
+ *  on it and closes 10 minutes after the last one leaves, on closeSetupHotspot(), or when new
+ *  Wi-Fi is saved and the screen restarts. */
 void openSetupHotspot();
 void closeSetupHotspot();
 /** The hotspot was opened from the screen and is still meant to be open. */
 bool setupHotspotByHand();
+/** ...and it is actually up, so a phone can join it now (it takes a few seconds to start). */
+bool setupHotspotReady();
+/** Minutes until the hand-opened hotspot closes by itself (0 = not open). */
+int setupHotspotMinutesLeft();
 bool connected();          // joined Wi-Fi
 std::string address();     // what to type on a phone
 std::string ssidInUse();
