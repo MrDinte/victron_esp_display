@@ -437,7 +437,7 @@ static void updateConnection(const Live& l, const Settings& s, bool ok) {
   if (!host.empty() && host.back() == '/') host.pop_back();
   if (online) connRow(C_ROW_ADDR, 1, "%s", host.c_str());
   else connRow(C_ROW_ADDR, 0, "%s", DASH);
-  // internet: only for the clock and updates; the GX device is on the local network
+  // internet: for the clock and updates, and for the GX device itself when it's reached through VRM
   const bool clockSet = time(nullptr) > 1700000000;
   if (!online) connRow(C_ROW_NET, 0, "%s", DASH);
   else if (clockSet) connRow(C_ROW_NET, 1, "%s", "OK");
@@ -447,12 +447,14 @@ static void updateConnection(const Live& l, const Settings& s, bool ok) {
     connRow(C_ROW_GX, 0, "%s", "demo data");
     connRow(C_ROW_MQTT, 0, "%s", DASH);
     connRow(C_ROW_DATA, 1, "%s", "demo data");
-  } else if (s.host.empty()) {
+  } else if (!gxSetUp(s)) {
     connRow(C_ROW_GX, -1, "%s", "not set up");
     connRow(C_ROW_MQTT, 0, "%s", DASH);
     connRow(C_ROW_DATA, 0, "%s", DASH);
   } else {
-    connRow(C_ROW_GX, online ? (victron::connected() ? 1 : 0) : 0, "%s:%u", s.host.c_str(), s.mqttPort);
+    const std::string broker = vrmBroker(s.portalId);
+    if (s.link == LINK_VRM) connRow(C_ROW_GX, online ? (victron::connected() ? 1 : 0) : 0, "VRM, %s", broker.substr(0, broker.find('.')).c_str());
+    else connRow(C_ROW_GX, online ? (victron::connected() ? 1 : 0) : 0, "%s:%u", s.host.c_str(), s.mqttPort);
     if (!online) connRow(C_ROW_MQTT, 0, "%s", DASH);
     else if (victron::connected()) connRow(C_ROW_MQTT, 1, "OK, %d msg/min", victron::messagesPerMinute());
     else connRow(C_ROW_MQTT, l.error[0] ? -1 : 0, "%s", l.error[0] ? "can't connect" : "connecting...");
@@ -461,7 +463,7 @@ static void updateConnection(const Live& l, const Settings& s, bool ok) {
     else connRow(C_ROW_DATA, 0, "%s", DASH);
   }
   // what's wrong, in the GX connection's own words
-  if (!ok && online && !s.demo && s.host.length()) {
+  if (!ok && online && !s.demo && gxSetUp(s)) {
     const std::string st = victron::status();
     lv_label_set_text(cProblem, l.error[0] ? l.error : st.c_str());
   } else {
@@ -588,7 +590,7 @@ void setRanges(int) {}  // the round screen has no range buttons
 // ---- update --------------------------------------------------------------------
 static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   char b[32];
-  const bool needSetup = net::apMode() || (!s.demo && !s.host.length());
+  const bool needSetup = net::apMode() || (!s.demo && !gxSetUp(s));
   if (needSetup) {
     if (net::apMode())
       lv_label_set_text_fmt(nSetup, "To set up, join the Wi-Fi\n#%s " AP_NAME_STR "#\non your phone", hx(C_ACCENT));

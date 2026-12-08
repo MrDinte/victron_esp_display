@@ -357,7 +357,7 @@ static void buildNow(lv_obj_t* page) {
 /** Before setup (or with no Wi-Fi): show how to reach the phone page, with a QR code for it. */
 static void updateSetup(const Settings& s) {
   const bool ap = net::apMode();
-  if (!ap && (s.demo || s.host.length())) {
+  if (!ap && (s.demo || gxSetUp(s))) {
     lv_obj_add_flag(setupBox, LV_OBJ_FLAG_HIDDEN);
     return;
   }
@@ -375,14 +375,14 @@ static void updateSetup(const Settings& s) {
     lv_label_set_text_fmt(setupSteps,
                           "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "# (or scan the code).\n"
                           "2.  The settings page opens. If it doesn't, go to #%s 192.168.4.1#\n"
-                          "3.  Pick your Wi-Fi, enter your GX device's IP address and Save.\n\n"
+                          "3.  Pick your Wi-Fi, enter your GX device's IP address (or your VRM details) and Save.\n\n"
                           "No GX device to hand? Tick #%s Show demo data instead# to try it.",
                           ink, ink, ink);
   } else {
     lv_label_set_text(setupTitle, "Almost there");
     lv_label_set_text_fmt(setupSteps,
                           "1.  On a phone on the same Wi-Fi, scan the code or open #%s %s#\n"
-                          "2.  Enter the GX device's IP address (on the GX: Settings, Ethernet or Wi-Fi).\n"
+                          "2.  Enter the GX device's IP address, or choose VRM to connect from anywhere.\n"
                           "3.  On the GX, turn on MQTT: Settings, Integrations, MQTT access.",
                           ink, addr.c_str());
   }
@@ -585,8 +585,11 @@ static void updateInfo(const Live& l, const Settings& s) {
   lv_label_set_text(iAddr, addr.length() ? addr.c_str() : "-");
   lv_label_set_text(iWifi, net::connected() ? net::ssidInUse().c_str() : net::apMode() ? "not connected - setup hotspot is on" : "connecting...");
   if (s.demo) lv_label_set_text(iGx, "Demo data (simulated)");
-  else if (s.host.length() && l.portal[0] && fresh(l)) lv_label_set_text_fmt(iGx, "%s  -  %s  #%s (ID %s)#", s.host.c_str(), victron::status().c_str(), hx(C_MUTED), l.portal);
-  else if (s.host.length()) lv_label_set_text_fmt(iGx, "%s  -  %s", s.host.c_str(), victron::status().c_str());
+  else if (gxSetUp(s)) {
+    const char* gx = s.link == LINK_VRM ? "VRM" : s.host.c_str();
+    if (l.portal[0] && fresh(l)) lv_label_set_text_fmt(iGx, "%s  -  %s  #%s (ID %s)#", gx, victron::status().c_str(), hx(C_MUTED), l.portal);
+    else lv_label_set_text_fmt(iGx, "%s  -  %s", gx, victron::status().c_str());
+  }
   else lv_label_set_text(iGx, "not set up yet - use your phone");
   if (fresh(l) && (l.invName[0] || l.battName[0]))
     lv_label_set_text_fmt(iSys, "%s%s%s", l.invName, l.invName[0] && l.battName[0] ? ", " : "", l.battName);

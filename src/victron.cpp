@@ -1,4 +1,7 @@
 // MQTT link to the GX device (see victron.h). Uses ESP-IDF's own MQTT client.
+// Two ways in: straight to the GX device's broker on the local network (port 1883), or
+// through Victron's VRM MQTT servers from anywhere (mqtt<n>.victronenergy.com:8883, TLS,
+// VRM email + "Token <access token>"). Topics and keepalive are the same both ways.
 #include "victron.h"
 
 #include <atomic>
@@ -7,10 +10,12 @@
 #include "data.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_tls_errors.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
 #include "net.h"
+#include "victron_ca.h"
 
 static const char* TAG = "victron";
 
@@ -25,6 +30,9 @@ static std::string statusText = "not set up";
 static char lastError[120] = "";
 static uint32_t lastMsgMs = 0, lastDataMs = 0;
 static std::atomic<bool> subscribed{false};
+static std::atomic<bool> viaVrm{false};  // this connection goes through VRM
+static std::atomic<uint32_t> subscribedMs{0};
+static std::string where;                // "192.168.1.20" or "VRM", for the status text
 static uint32_t lastKeepaliveMs = 0, lastFullMs = 0;
 static int perSecond[60];                // messages in each of the last 60 seconds
 static uint32_t secStamp[60];
@@ -78,6 +86,7 @@ static void subscribeAll() {
     esp_mqtt_client_subscribe(client, t.c_str(), 0);
   }
   subscribed = true;
+  subscribedMs = millis();
   ESP_LOGI(TAG, "following GX device %s", p.c_str());
   keepalive(true);
 }
@@ -89,11 +98,12 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
       up = true;
       subscribed = false;
       setError("");
-      ESP_LOGI(TAG, "connected to the GX device");
+      ESP_LOGI(TAG, "connected to %s", viaVrm ? "VRM" : "the GX device");
       // the GX always announces its portal id here, even before a keepalive
-      esp_mqtt_client_subscribe(client, "N/+/system/0/Serial", 0);
+      // (only locally: the VRM servers refuse wildcards that wide, and need the portal id anyway)
+      if (!viaVrm) esp_mqtt_client_subscribe(client, "N/+/system/0/Serial", 0);
       const std::string p = portalNow();
-      setStatus(p.empty() ? "connected, looking for the system..." : "connected");
+      setStatus(viaVrm ? "connected to VRM" : p.empty() ? "connected, looking for the system..." : "connected");
       subscribeAll();
       break;
     }
@@ -104,6 +114,22 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
       break;
     case MQTT_EVENT_ERROR: {
       const esp_mqtt_error_codes_t* e = ev->error_handle;
+      if (viaVrm) {
+        if (e->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+          if (e->connect_return_code == MQTT_CONNECTION_REFUSE_BAD_USERNAME || e->connect_return_code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED)
+            setError("VRM refused the log-in: check the VRM email and access token on the phone page.");
+          else
+            setError("VRM refused the connection.");
+        } else if (e->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+          if (e->esp_tls_cert_verify_flags)
+            setError("VRM's server failed the certificate check, so the log-in wasn't sent.");
+          else if (e->esp_tls_last_esp_err == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME)
+            setError("Can't find VRM's server: is this Wi-Fi connected to the internet?");
+          else
+            setError("Can't reach VRM's server: is this Wi-Fi on the internet? (Some networks block port 8883.)");
+        }
+        break;
+      }
       if (e->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
         if (e->connect_return_code == MQTT_CONNECTION_REFUSE_BAD_USERNAME || e->connect_return_code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED)
           setError("The GX device wants a password: enter the GX password on the phone page (Local network security).");
@@ -179,7 +205,8 @@ static void startClient(const Settings& s) {
     portal = s.portalId;
     lastMsgMs = lastDataMs = 0;
   }
-  if (s.host.empty()) {
+  viaVrm = s.link == LINK_VRM;
+  if (!gxSetUp(s)) {
     setStatus("not set up");
     return;
   }
@@ -188,23 +215,35 @@ static void startClient(const Settings& s) {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   snprintf(clientId, sizeof clientId, "victouch-%02x%02x%02x", mac[3], mac[4], mac[5]);
   static std::string host, user, pass;
-  host = s.host;
-  user = s.mqttUser;
-  pass = s.mqttPass;
-  // MQTT needs a user name with a password; the GX only checks the password
-  if (!pass.empty() && user.empty()) user = "victouch";
   esp_mqtt_client_config_t c = {};
+  if (viaVrm) {
+    // Victron's server for this system, checked against Victron's own certificate authority
+    host = vrmBroker(s.portalId);
+    user = s.vrmUser;
+    pass = "Token " + s.vrmToken;
+    c.broker.address.port = 8883;
+    c.broker.address.transport = MQTT_TRANSPORT_OVER_SSL;
+    c.broker.verification.certificate = VICTRON_CA_PEM;
+    where = "VRM";
+  } else {
+    host = s.host;
+    user = s.mqttUser;
+    pass = s.mqttPass;
+    // MQTT needs a user name with a password; the GX only checks the password
+    if (!pass.empty() && user.empty()) user = "victouch";
+    c.broker.address.port = s.mqttPort;
+    c.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
+    where = s.host;
+  }
   c.broker.address.hostname = host.c_str();
-  c.broker.address.port = s.mqttPort;
-  c.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
   c.credentials.client_id = clientId;
   if (!user.empty()) c.credentials.username = user.c_str();
   if (!pass.empty()) c.credentials.authentication.password = pass.c_str();
   c.session.keepalive = 30;
-  c.network.reconnect_timeout_ms = 5000;
-  c.network.timeout_ms = 8000;
+  c.network.reconnect_timeout_ms = viaVrm ? 10000 : 5000;
+  c.network.timeout_ms = viaVrm ? 15000 : 8000;
   c.buffer.size = 2048;
-  c.task.stack_size = 6144;
+  c.task.stack_size = viaVrm ? 8192 : 6144;  // the TLS handshake needs more
   c.task.priority = 4;
   client = esp_mqtt_client_init(&c);
   if (!client) {
@@ -213,15 +252,16 @@ static void startClient(const Settings& s) {
   }
   esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, onEvent, nullptr);
   esp_mqtt_client_start(client);
-  setStatus("connecting to " + s.host + "...");
-  ESP_LOGI(TAG, "connecting to %s:%u", s.host.c_str(), s.mqttPort);
+  setStatus("connecting to " + where + "...");
+  ESP_LOGI(TAG, "connecting to %s:%u", host.c_str(), (unsigned)c.broker.address.port);
 }
 
 static void task(void*) {
   uint32_t seen = 0, lastHistory = 0;
   bool wasDemo = false, wifiUp = false;
-  std::string host, user, pass, pid;
+  std::string host, user, pass, pid, vuser, vtok;
   uint16_t port = 0;
+  uint8_t link = 255;
   Live l;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -243,11 +283,12 @@ static void task(void*) {
     if (net::settingsVersion() != seen || wasDemo || wifi != wifiUp) {
       seen = net::settingsVersion();
       const bool changed = wasDemo || s.host != host || s.mqttPort != port || s.mqttUser != user || s.mqttPass != pass || s.portalId != pid ||
-                           (wifi && !wifiUp);
+                           s.link != link || s.vrmUser != vuser || s.vrmToken != vtok || (wifi && !wifiUp);
       wasDemo = false;
       wifiUp = wifi;
       if (changed && wifi) {
         host = s.host, port = s.mqttPort, user = s.mqttUser, pass = s.mqttPass, pid = s.portalId;
+        link = s.link, vuser = s.vrmUser, vtok = s.vrmToken;
         startClient(s);
         l = Live();
         liveSet(l);
@@ -278,13 +319,16 @@ static void task(void*) {
     l.demo = false;
     l.updatedMs = dat;
     l.ok = up && dat && now - dat < 60000;
+    const bool vrm = viaVrm;
     if (up && p.empty() && now - msg > 15000) setStatus("connected, but the GX device hasn't said who it is - enter its Portal ID");
-    else if (up && !p.empty() && !l.ok && subscribed) setStatus("connected, waiting for data...");
-    else if (l.ok) setStatus("connected");
-    else if (!up && client && !s.host.empty()) setStatus(lastError[0] ? lastError : "connecting to " + s.host + "...");
+    else if (up && !p.empty() && !l.ok && subscribed) setStatus(vrm ? "connected to VRM, waiting for data..." : "connected, waiting for data...");
+    else if (l.ok) setStatus(vrm ? "connected through VRM" : "connected");
+    else if (!up && client && gxSetUp(s)) setStatus(lastError[0] ? lastError : "connecting to " + where + "...");
     if (!l.ok && !l.error[0]) {
       if (!wifi) snprintf(l.error, sizeof l.error, "not on Wi-Fi");
-      else if (s.host.empty()) snprintf(l.error, sizeof l.error, "GX device not set up");
+      else if (!gxSetUp(s)) snprintf(l.error, sizeof l.error, "GX device not set up");
+      else if (up && vrm && subscribed && now - subscribedMs > 30000)
+        snprintf(l.error, sizeof l.error, "No data from VRM for this system: check the Portal ID, that MQTT access is on, and that the GX is online in VRM.");
       else if (up) snprintf(l.error, sizeof l.error, "Connected, but no data yet. Is the system on?");
     }
     liveSet(l);

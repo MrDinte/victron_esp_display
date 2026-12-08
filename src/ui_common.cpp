@@ -162,7 +162,7 @@ StatusNow statusNow(const Live& l, const Settings& s, bool brief) {
     put(C_MUTED, "Updating firmware %d%%", os.percent);
   } else if (os.state == ota::State::Done) {
     put(C_MUTED, "%s", brief ? "Restarting..." : "Update installed - restarting");
-  } else if (!s.demo && !s.host.length()) {
+  } else if (!s.demo && !gxSetUp(s)) {
     put(C_MUTED, "%s", "Not set up yet");
   } else if (!net::connected() && !s.demo) {
     const std::string why = net::wifiProblem(brief);

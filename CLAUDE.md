@@ -62,6 +62,19 @@ sim/render_round.sh                     # knob
 - Portal ID discovery: subscribe `N/+/system/0/Serial`, which flashmq publishes
   even without a keepalive. The portal ID can also be typed in the settings page.
 - Useful paths are listed in `victron::TOPICS` in `src/victron_store.cpp`.
+- **Through VRM (from anywhere)**, setting `link = LINK_VRM` (added 2026-12-08 at the owner's
+  request: "it needs to work on separate networks, the Cerbo GX using VRM portal"):
+  - Broker `mqtt<n>.victronenergy.com:8883`, TLS. n = sum of the portal ID's characters
+    (lower case) % 128 (`vrmBroker()` in `net.h`). The server is checked against Victron's CA
+    (`src/victron_ca.h`, `venus-ca.crt` from dbus-flashmq, MIT, valid until 2114).
+  - Log-in: user = VRM email, password = `Token <VRM access token>`
+    (tokens: https://vrm.victronenergy.com/access-tokens). The VRM password log-in is deprecated.
+  - The portal ID is required: VRM servers refuse wide wildcards like `N/+/system/0/Serial`, so
+    discovery is skipped. Topics and keepalive are the same as local.
+  - GX side: online in VRM, MQTT access on (older Venus OS: VRM two-way communication).
+    The security profile doesn't matter. While a keepalive runs, the GX streams to VRM, which
+    uses mobile data in a van.
+  - Not yet tested against the real servers: the cloud container can't reach port 8883.
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
@@ -121,6 +134,7 @@ Done:
 - [x] Knob UI (Now, Battery, Solar, AC, Tanks & temps, Today, Settings, This screen, Connection)
 - [x] CMake names `victouch` / `victouch-knob18`, version 0.1.0, MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
+- [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
 - [x] README, TECH_NOTES, THIRD_PARTY rewritten for VicTouch; `docs/images/screen-7b.png`, `screen-knob18.png`
 
@@ -130,7 +144,9 @@ Done:
    The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
    screens; both published app files were checked with `tools/sign.py verify` against the new key.
 2. Keep working on `claude/keen-mayer-pk0hy0`. Release = raise `EH_VERSION`, then merge to `main`.
-3. First test on real hardware with a real GX device. Things to watch:
+3. First test on real hardware with a real GX device (the owner installed 0.1.0 on 2026-12-08). Things to watch:
+   - the VRM connection (TLS to mqtt<n>.victronenergy.com, token log-in, data flowing), and how much
+     mobile data the GX uses while the screen is on
    - the portal ID is found by itself (`N/+/system/0/Serial`) and data keeps flowing (keepalive)
    - the MQTT store (320 entries) is big enough for a full system: if values go missing, raise it
    - DC loads: `system/0/Dc/System/Power` only exists if the GX has a DC system measurement (a
@@ -204,11 +220,11 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   - Units: `Live` holds power in kW and NAN = unknown.
 
 ### Settings (`src/net.h`, NVS namespace `vt`)
-- Fields: ssid, pass, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
+- Fields: ssid, pass, link (0 local, 1 VRM), vrmUser, vrmToken, host, mqttPort (1883), mqttUser, mqttPass, portalId, demo, tz (default
   Sydney), brightness 80, PIN salt/hash, acName (index into `AC_NAMES`: 0 AC (default) / 1 Shore / 2 Grid / 3 Generator / 4 as the GX says),
   lowSoc 20, celsius, palette, theme (0 dark, 1 light, 2 auto by night hours), dimAfterMin 5,
   dimLevel 10, nightDim, nightStart 20:00, nightEnd 07:00, updateUrl.
-- NVS keys: ssid pass host port muser mpass portal demo tz bright acname lowsoc celsius palette
+- NVS keys: ssid pass link vrmuser vrmtok host port muser mpass portal demo tz bright acname lowsoc celsius palette
   theme dimafter dimlevel nightdim nstart nend psalt phash updurl.
 - On the phone page, typing `-` as the MQTT password clears it; leaving it blank keeps the old one.
   The portal ID must be hex. The setup hotspot is `VicTouch-Setup` (192.168.4.1) and the hostname is `victouch`.

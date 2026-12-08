@@ -1,5 +1,6 @@
 // Reads a Victron system from its GX device (Cerbo GX, Ekrano, Venus GX, a Raspberry Pi
-// running Venus OS...) over MQTT on the local network.
+// running Venus OS...) over MQTT: on the local network, or from anywhere through Victron's
+// VRM MQTT servers (Settings::link; see victron.cpp).
 //
 // On the GX device: Settings > Integrations > MQTT access (older versions: Settings >
 // Services > MQTT on LAN). From Venus OS 3.50, Settings > General > Local network security

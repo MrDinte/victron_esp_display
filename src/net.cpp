@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <ctime>
 #include <mutex>
+#include <strings.h>
 #include <vector>
 
 #include "board.h"
@@ -105,6 +106,10 @@ static void load() {
   if (nvs_open("vt", NVS_READONLY, &h) != ESP_OK) return;
   S.ssid = getStr(h, "ssid", "");
   S.pass = getStr(h, "pass", "");
+  nvs_get_u8(h, "link", &S.link);
+  if (S.link > LINK_VRM) S.link = LINK_LOCAL;
+  S.vrmUser = getStr(h, "vrmuser", "");
+  S.vrmToken = getStr(h, "vrmtok", "");
   S.host = getStr(h, "host", "");
   nvs_get_u16(h, "port", &S.mqttPort);
   S.mqttUser = getStr(h, "muser", "");
@@ -138,6 +143,9 @@ static void save() {
   if (nvs_open("vt", NVS_READWRITE, &h) != ESP_OK) return;
   nvs_set_str(h, "ssid", S.ssid.c_str());
   nvs_set_str(h, "pass", S.pass.c_str());
+  nvs_set_u8(h, "link", S.link);
+  nvs_set_str(h, "vrmuser", S.vrmUser.c_str());
+  nvs_set_str(h, "vrmtok", S.vrmToken.c_str());
   nvs_set_str(h, "host", S.host.c_str());
   nvs_set_u16(h, "port", S.mqttPort);
   nvs_set_str(h, "muser", S.mqttUser.c_str());
@@ -276,6 +284,9 @@ static const char* TZS[][2] = {
 };
 
 static const char* OTA_JS = R"JS(
+(()=>{const l=document.getElementById('link');if(!l)return;l.onchange=()=>{const v=l.value=='1',p=document.getElementById('portal');
+document.getElementById('loc').hidden=v;document.getElementById('vrm').hidden=!v;p.placeholder=v?'needed for VRM':'found by itself';
+p.labels[0].textContent=v?'Portal ID':'Portal ID (optional)';};})();
 (()=>{const b=document.getElementById('restart'),m=document.getElementById('rmsg');if(!b)return;
 b.onclick=async()=>{if(!confirm('Restart the screen? It takes about 20 seconds.'))return;const p=(document.getElementById('pin')||{}).value||'';
 try{const r=await fetch('/restart',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'pin='+encodeURIComponent(p)});
@@ -339,20 +350,40 @@ static std::string page(const std::string& message, bool good) {
   h += s.pass.empty() ? "Wi-Fi password" : "Saved - leave blank to keep";
   h += "'></div>";
 
-  h += "<div class=card><h2>Victron GX device</h2><label for=host>GX device IP address</label><input id=host name=host inputmode=decimal autocomplete=off "
+  const bool vrm = s.link == LINK_VRM;
+  h += std::string("<div class=card><h2>Victron GX device</h2><label for=link>Connect</label><select id=link name=link>"
+       "<option value=0") + (vrm ? "" : " selected") + ">On this network (straight to the GX device)</option><option value=1" + (vrm ? " selected" : "") +
+       ">From anywhere, through VRM (internet)</option></select>";
+  // straight to the GX device on the same network
+  h += std::string("<div id=loc") + (vrm ? " hidden" : "") +
+       "><label for=host>GX device IP address</label><input id=host name=host inputmode=decimal autocomplete=off "
        "autocapitalize=off placeholder='192.168.1.20' value='" + esc(s.host) +
        "'><p class=help>Cerbo GX, Ekrano, Venus GX or a Raspberry Pi with Venus OS. Its address is under Settings, Ethernet or Wi-Fi on the GX device. "
-       "Give it a fixed address in your router so it doesn't change.</p>"
+       "Give it a fixed address in your router so it doesn't change. The screen and the GX device must be on the same network.</p>"
        "<label for=mpass>GX password (only if needed)</label><input id=mpass name=mpass type=password autocomplete=off placeholder='" +
        std::string(s.mqttPass.empty() ? "leave blank if Local network security is Unsecured" : "Saved - leave blank to keep (type - to clear)") +
        "'><div class=row><div><label for=port>MQTT port</label><input id=port name=port inputmode=numeric value='" + std::to_string(s.mqttPort) +
-       "'></div><div><label for=portal>Portal ID (optional)</label><input id=portal name=portal autocomplete=off autocapitalize=off maxlength=15 placeholder='found by itself' value='" +
-       esc(s.portalId) + "'></div></div><label for=muser>MQTT user name (rarely needed)</label><input id=muser name=muser autocomplete=off autocapitalize=off value='" + esc(s.mqttUser) +
-       "'><div class=chk><input type=checkbox id=demo name=demo value=1" + (s.demo ? " checked" : "") +
+       "'></div><div><label for=muser>MQTT user name</label><input id=muser name=muser autocomplete=off autocapitalize=off placeholder='rarely needed' value='" +
+       esc(s.mqttUser) +
+       "'></div></div><p class=help>On the GX device switch on <b>Settings, Integrations, MQTT access</b> (older versions: Settings, Services, MQTT on LAN). "
+       "From Venus OS 3.50, <b>Settings, General, Access &amp; Security, Local network security profile</b> must be <b>Weak</b> with the GX password entered above, or <b>Unsecured</b>. <b>Secured</b> doesn't work.</p></div>";
+  // through Victron's VRM MQTT servers
+  h += std::string("<div id=vrm") + (vrm ? "" : " hidden") +
+       "><label for=vrmuser>VRM email</label><input id=vrmuser name=vrmuser inputmode=email autocomplete=off autocapitalize=off placeholder='you@example.com' value='" +
+       esc(s.vrmUser) + "'><label for=vrmtok>VRM access token</label><input id=vrmtok name=vrmtok type=password autocomplete=off placeholder='" +
+       std::string(s.vrmToken.empty() ? "paste the token from VRM" : "Saved - leave blank to keep (type - to clear)") +
+       "'><p class=help>Make a token on the VRM website: <b>vrm.victronenergy.com/access-tokens</b> (or your name at the top right, Preferences, "
+       "Integrations, Access tokens), press Add, copy it and paste it here. Deleting it in VRM cuts the screen off at any time.</p>"
+       "<p class=help>The GX device must be online in VRM, with <b>Settings, Integrations, MQTT access</b> on (older Venus OS: Settings, VRM online portal, "
+       "VRM two-way communication). While this screen is on, the GX device sends its live data to VRM all the time: on mobile data in a van or boat, "
+       "keep an eye on your data use.</p></div>";
+  h += std::string("<label for=portal>Portal ID") + (vrm ? "" : " (optional)") +
+       "</label><input id=portal name=portal autocomplete=off autocapitalize=off maxlength=15 placeholder='" + (vrm ? "needed for VRM" : "found by itself") +
+       "' value='" + esc(s.portalId) +
+       "'><p class=help>On the GX device: Settings, VRM online portal, VRM Portal ID. On the VRM website: the system's Settings, General.</p>"
+       "<div class=chk><input type=checkbox id=demo name=demo value=1" + (s.demo ? " checked" : "") +
        "><label for=demo style='margin:0'>Show demo data instead</label></div>"
-       "<p class=help>On the GX device switch on <b>Settings, Integrations, MQTT access</b> (older versions: Settings, Services, MQTT on LAN). "
-       "From Venus OS 3.50, <b>Settings, General, Access &amp; Security, Local network security profile</b> must be <b>Weak</b> with the GX password entered above, or <b>Unsecured</b>. <b>Secured</b> doesn't work. "
-       "The screen only reads; it never changes anything on your system.</p></div>";
+       "<p class=help>The screen only reads; it never changes anything on your system.</p></div>";
 
   h += "<div class=card><h2>System</h2><label for=acname>Call the AC input</label><select id=acname name=acname>";
   for (int i = 0; i < AC_NAME_CHOICES; i++) h += "<option value=" + std::to_string(i) + (s.acName == i ? " selected" : "") + ">" + AC_NAMES[i] + "</option>";
@@ -514,6 +545,22 @@ static esp_err_t handleSave(httpd_req_t* req) {
     if (!isxdigit((unsigned char)c)) return sendPage(req, "400 Bad Request", "The Portal ID is 12 letters and numbers (0-9, a-f), e.g. c0619ab12345. Leave it empty to find it by itself.", false);
   for (char c : host)
     if (isspace((unsigned char)c) || c == '/' || c == ':') return sendPage(req, "400 Bad Request", "Enter just the GX device's address, e.g. 192.168.1.20.", false);
+  // VRM: email, access token (pasted with or without the "Token " in front) and the portal ID
+  const bool linkVrm = formField(body, "link") == "1";
+  const std::string vrmUser = trim(formField(body, "vrmuser"));
+  std::string vrmTok = trim(formField(body, "vrmtok"));
+  if (vrmTok.size() > 6 && strncasecmp(vrmTok.c_str(), "Token ", 6) == 0) vrmTok = trim(vrmTok.substr(6));
+  for (char c : vrmTok)
+    if (isspace((unsigned char)c) || c == '\'' || c == '"') return sendPage(req, "400 Bad Request", "The VRM access token has a space or quote in it. Copy it again from VRM.", false);
+  if (linkVrm && !hasField(body, "demo")) {
+    const bool haveToken = vrmTok.size() > 1 || (vrmTok.empty() && !settings().vrmToken.empty());
+    if (vrmUser.find('@') == std::string::npos || vrmUser.find(' ') != std::string::npos)
+      return sendPage(req, "400 Bad Request", "Enter the email address you log in to VRM with.", false);
+    if (!haveToken)
+      return sendPage(req, "400 Bad Request", "Paste a VRM access token. Make one at vrm.victronenergy.com/access-tokens.", false);
+    if (portalId.empty())
+      return sendPage(req, "400 Bad Request", "Through VRM the screen needs the Portal ID: on the GX device, Settings, VRM online portal.", false);
+  }
   const long palette = strtol(formField(body, "palette").c_str(), nullptr, 10);
   const long dimAfter = strtol(formField(body, "dimafter").c_str(), nullptr, 10);
   const long dimLevel = strtol(formField(body, "dimlevel").c_str(), nullptr, 10);
@@ -541,6 +588,10 @@ static esp_err_t handleSave(httpd_req_t* req) {
     const std::string pass = formField(body, "pass");
     if (!pass.empty()) S.pass = pass;
     else if (ssid != oldSsid) S.pass = "";
+    S.link = linkVrm ? LINK_VRM : LINK_LOCAL;
+    S.vrmUser = vrmUser.substr(0, 100);
+    if (vrmTok == "-") S.vrmToken.clear();
+    else if (!vrmTok.empty()) S.vrmToken = vrmTok.substr(0, 200);  // blank keeps the saved token
     S.host = host;
     S.mqttPort = (uint16_t)port;
     S.mqttUser = trim(formField(body, "muser")).substr(0, 63);
