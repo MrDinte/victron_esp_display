@@ -21,19 +21,19 @@ namespace ui {
 void applyPalette(int p, bool light) {
   struct Pal { uint32_t bg, tile, ink, muted, faint, accent, solar, acin, batt, load, dc, good, warn, bad; };
   static const Pal darks[PALETTES] = {
-      // Victron: navy, Victron blue, amber sun, teal AC loads, violet DC loads
-      {0x0c1118, 0x161d27, 0xf2f5f8, 0x93a0b0, 0x263140, 0x3d8edb, 0xf6a623, 0x9aa8ba, 0x3d8edb, 0x29c4a9, 0x8f7cf7, 0x45c486, 0xff9a3c, 0xff5252},
+      // Victron: navy, Victron blue, amber sun, pink shore power, teal AC loads, violet DC loads
+      {0x0c1118, 0x161d27, 0xf2f5f8, 0x93a0b0, 0x263140, 0x3d8edb, 0xf6a623, 0xe8709f, 0x3d8edb, 0x29c4a9, 0x8f7cf7, 0x45c486, 0xff9a3c, 0xff5252},
       // Sunset: black, hot pink and amber
-      {0x0b0a0d, 0x18151b, 0xffffff, 0xa39ca8, 0x2c2830, 0xff2d87, 0xffb020, 0xa39ca8, 0xff4b97, 0xff8fbf, 0xc9a0ff, 0xff4b97, 0xffb020, 0xff5b5b},
+      {0x0b0a0d, 0x18151b, 0xffffff, 0xa39ca8, 0x2c2830, 0xff2d87, 0xffb020, 0x4fc3f7, 0xff4b97, 0xff8fbf, 0xc9a0ff, 0xff4b97, 0xffb020, 0xff5b5b},
       // Forest: deep green, gold sun, sky-blue AC loads
-      {0x0b120e, 0x152019, 0xeef5ef, 0x93a598, 0x243329, 0x4cc38a, 0xf2c14e, 0xa3b1a7, 0x4cc38a, 0x6fb3e8, 0xe58f65, 0x4cc38a, 0xff9a3c, 0xff5b5b},
+      {0x0b120e, 0x152019, 0xeef5ef, 0x93a598, 0x243329, 0x4cc38a, 0xf2c14e, 0xb49cf2, 0x4cc38a, 0x6fb3e8, 0xe58f65, 0x4cc38a, 0xff9a3c, 0xff5b5b},
       // Mono: black and white with one cyan accent (easiest to read in sunlight)
       {0x000000, 0x141414, 0xffffff, 0x9a9a9a, 0x2a2a2a, 0x00c8ff, 0xffffff, 0x9a9a9a, 0x00c8ff, 0xd0d0d0, 0x8a8a8a, 0x00c8ff, 0xffb020, 0xff4040},
   };
   static const Pal lights[PALETTES] = {
-      {0xf5f7fa, 0xe8edf3, 0x111a24, 0x5a6776, 0xd0d8e2, 0x1f6fc0, 0xd98200, 0x5d6b7c, 0x1f6fc0, 0x0f9a83, 0x6a55e0, 0x1d9a5c, 0xd76a00, 0xd62f2f},
-      {0xffffff, 0xf6f1f4, 0x141116, 0x6d6671, 0xe6dde3, 0xff2d87, 0xd98200, 0x7f7886, 0xd3175f, 0xe85e9d, 0x8e5ad6, 0xd3175f, 0xd97706, 0xd62f2f},
-      {0xf6f9f6, 0xe6eee8, 0x102016, 0x56685b, 0xcfdcd2, 0x1e8f5a, 0xb07d00, 0x5f6f63, 0x1e8f5a, 0x2d78b8, 0xc0562b, 0x1e8f5a, 0xc96500, 0xd03030},
+      {0xf5f7fa, 0xe8edf3, 0x111a24, 0x5a6776, 0xd0d8e2, 0x1f6fc0, 0xd98200, 0xc2417c, 0x1f6fc0, 0x0f9a83, 0x6a55e0, 0x1d9a5c, 0xd76a00, 0xd62f2f},
+      {0xffffff, 0xf6f1f4, 0x141116, 0x6d6671, 0xe6dde3, 0xff2d87, 0xd98200, 0x0b8bc4, 0xd3175f, 0xe85e9d, 0x8e5ad6, 0xd3175f, 0xd97706, 0xd62f2f},
+      {0xf6f9f6, 0xe6eee8, 0x102016, 0x56685b, 0xcfdcd2, 0x1e8f5a, 0xb07d00, 0x8a5cd6, 0x1e8f5a, 0x2d78b8, 0xc0562b, 0x1e8f5a, 0xc96500, 0xd03030},
       {0xffffff, 0xefefef, 0x000000, 0x5c5c5c, 0xd6d6d6, 0x007ab8, 0x000000, 0x6a6a6a, 0x007ab8, 0x333333, 0x777777, 0x007ab8, 0xc96500, 0xcc2020},
   };
   const int i = p >= 0 && p < PALETTES ? p : 0;
@@ -118,10 +118,24 @@ bool duration(char* buf, size_t n, float minutes) {
   return true;
 }
 
-const char* acInName(const Live& l, const Settings& s) {
-  if (s.acName > 0 && s.acName < 4) return AC_NAMES[s.acName];
-  if (l.acSource == SRC_GRID || l.acSource == SRC_GENSET || l.acSource == SRC_SHORE) return sourceName(l.acSource);
-  return "AC in";
+/** Grid, generator or shore: the setting, else the input in use, else what the GX says input 1 is. */
+static int acCode(const Live& l, const Settings& s) {
+  static const int FROM_SETTING[4] = {SRC_NONE, SRC_SHORE, SRC_GRID, SRC_GENSET};
+  if (s.acName > 0 && s.acName < 4) return FROM_SETTING[s.acName];
+  for (int c : {l.acSource, l.acInType})
+    if (c == SRC_GRID || c == SRC_GENSET || c == SRC_SHORE) return c;
+  return SRC_NONE;
+}
+
+const char* acInName(const Live& l, const Settings& s) { return sourceName(acCode(l, s)); }
+
+const char* acInLower(const Live& l, const Settings& s) {
+  switch (acCode(l, s)) {
+    case SRC_GRID: return "grid";
+    case SRC_GENSET: return "generator";
+    case SRC_SHORE: return "shore";
+    default: return "AC in";
+  }
 }
 
 const char* tankIcon(int fluid) {
@@ -161,9 +175,9 @@ StatusNow statusNow(const Live& l, const Settings& s, bool brief) {
   } else if (socLow(l, s)) {
     put(C_WARN, "Battery low - %d%%", (int)lroundf(l.soc));
   } else if (l.acConnected && l.battery > IDLE_KW) {
-    put(C_GOOD, brief ? "On %s - charging" : "On %s power - charging the battery", acInName(l, s));
+    put(C_GOOD, brief ? "On %s - charging" : "On %s power - charging the battery", acInLower(l, s));
   } else if (l.acConnected) {
-    put(C_ACIN, brief ? "On %s" : "On %s power", acInName(l, s));
+    put(C_ACIN, brief ? "On %s" : "On %s power", acInLower(l, s));
   } else if (l.solar > IDLE_KW && l.battery > IDLE_KW) {
     put(C_GOOD, "%s", brief ? "Solar charging battery" : "Solar is charging the battery");
   } else if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) {

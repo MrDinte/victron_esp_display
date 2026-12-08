@@ -4,13 +4,13 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p out
-for pg in now battery solar money today settings screen connection; do ./build/render_round day $pg out/round-$pg.raw; done
-./build/render_round night now out/round-night.raw
-./build/render_round night battery out/round-night-battery.raw
+for pg in now battery solar ac tanks today settings screen connection; do ./build/render_round day $pg out/round-$pg.raw; done
+for pg in now battery ac; do ./build/render_round night $pg out/round-night-$pg.raw; ./build/render_round shore $pg out/round-shore-$pg.raw; done
+./build/render_round error connection out/round-error-connection.raw
 SIM_LIGHT=1 ./build/render_round day now out/round-light.raw
-SIM_PALETTE=1 ./build/render_round day now out/round-classic.raw
+SIM_PALETTE=1 ./build/render_round day now out/round-sunset.raw
 SIM_AP=1 ./build/render_round setup now out/round-setup.raw
-SIM_TOU=plan SIM_FIT=1 ./build/render_round day money out/round-money-tou.raw
+SIM_HOTSPOT=1 ./build/render_round day settings out/round-hotspot.raw
 python3 - <<'PY'
 import glob
 from PIL import Image, ImageDraw
@@ -29,13 +29,15 @@ for f in glob.glob('out/round-*.raw'):
     out.save(f[:-4] + '.png')
 print('rendered', len(glob.glob('out/round-*.png')), 'round screens')
 PY
-# README picture: the seven pages, two rows
+# README picture: the nine pages, three rows
 python3 - <<'PY'
+import os
 from PIL import Image
-names = ['now', 'battery', 'solar', 'money', 'today', 'settings', 'screen', 'connection']
-sheet = Image.new('RGB', (1600, 800), (20, 20, 24))
+os.makedirs('../docs/images', exist_ok=True)
+names = ['now', 'battery', 'solar', 'ac', 'tanks', 'today', 'settings', 'screen', 'connection']
+sheet = Image.new('RGB', (1200, 1200), (20, 20, 24))
 for i, n in enumerate(names):
-    sheet.paste(Image.open('out/round-%s.png' % n), (400 * (i % 4), 400 * (i // 4)))
+    sheet.paste(Image.open('out/round-%s.png' % n), (400 * (i % 3), 400 * (i // 3)))
 sheet.save('../docs/images/screen-knob18.png', optimize=True)
 print('wrote docs/images/screen-knob18.png')
 PY

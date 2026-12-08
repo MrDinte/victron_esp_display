@@ -161,7 +161,7 @@ static void save() {
   nvs_set_str(h, "updurl", S.updateUrl.c_str());
   nvs_commit(h);
   nvs_close(h);
-  version++;
+  version = version + 1;
 }
 
 void setTheme(uint8_t theme) {

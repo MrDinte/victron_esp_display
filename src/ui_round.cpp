@@ -206,7 +206,7 @@ static void roundTanks(lv_obj_t* t) {
   centred(t, &lv_font_montserrat_16, C_MUTED, 30, "Tanks & temperatures");
   for (int i = 0; i < R_TANKS; i++) {
     kTank[i] = plain(t);
-    lv_obj_set_size(kTank[i], 240, 42);
+    lv_obj_set_size(kTank[i], 224, 42);
     kTankName[i] = label(kTank[i], &lv_font_montserrat_16, C_MUTED, "");
     lv_obj_set_width(kTankName[i], 170);
     lv_label_set_long_mode(kTankName[i], LV_LABEL_LONG_DOT);
@@ -214,7 +214,7 @@ static void roundTanks(lv_obj_t* t) {
     kTankPct[i] = label(kTank[i], &lv_font_montserrat_18, C_INK, DASH);
     lv_obj_align(kTankPct[i], LV_ALIGN_TOP_RIGHT, 0, -1);
     lv_obj_t* bar = plain(kTank[i]);
-    lv_obj_set_size(bar, 240, 10);
+    lv_obj_set_size(bar, 224, 10);
     lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, -4);
     lv_obj_set_style_radius(bar, 5, 0);
     lv_obj_set_style_clip_corner(bar, true, 0);
@@ -226,7 +226,7 @@ static void roundTanks(lv_obj_t* t) {
   }
   for (int i = 0; i < R_TEMPS; i++) {
     kTemp[i] = plain(t);
-    lv_obj_set_size(kTemp[i], 240, 32);
+    lv_obj_set_size(kTemp[i], 224, 32);
     kTempName[i] = label(kTemp[i], &lv_font_montserrat_16, C_MUTED, "");
     lv_obj_set_width(kTempName[i], 160);
     lv_label_set_long_mode(kTempName[i], LV_LABEL_LONG_DOT);
@@ -454,7 +454,7 @@ static void updateConnection(const Live& l, const Settings& s, bool ok) {
   } else {
     connRow(C_ROW_GX, online ? (victron::connected() ? 1 : 0) : 0, "%s:%u", s.host.c_str(), s.mqttPort);
     if (!online) connRow(C_ROW_MQTT, 0, "%s", DASH);
-    else if (victron::connected()) connRow(C_ROW_MQTT, 1, "connected, %d msg/min", victron::messagesPerMinute());
+    else if (victron::connected()) connRow(C_ROW_MQTT, 1, "OK, %d msg/min", victron::messagesPerMinute());
     else connRow(C_ROW_MQTT, l.error[0] ? -1 : 0, "%s", l.error[0] ? "can't connect" : "connecting...");
     if (ok) connRow(C_ROW_DATA, 1, "%s, %lu s ago", l.portal[0] ? l.portal : "OK", (unsigned long)((millis() - l.updatedMs) / 1000));
     else if (victron::connected()) connRow(C_ROW_DATA, -1, "%s", l.portal[0] ? "waiting for data..." : "no portal ID yet");
@@ -526,7 +526,7 @@ void create() {
   lv_obj_set_scrollbar_mode(tiles, LV_SCROLLBAR_MODE_OFF);
   lv_obj_t* t[PAGES];
   for (int i = 0; i < PAGES; i++) {
-    const lv_dir_t dir = i == 0 ? LV_DIR_RIGHT : i == PAGES - 1 ? LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
+    const lv_dir_t dir = i == 0 ? (lv_dir_t)LV_DIR_RIGHT : i == PAGES - 1 ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
     t[i] = lv_tileview_add_tile(tiles, i, 0, dir);
     lv_obj_set_scrollbar_mode(t[i], LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(t[i], LV_OBJ_FLAG_SCROLLABLE);
@@ -619,10 +619,11 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   lv_obj_set_style_text_color(nBattLine, low ? C_WARN : C_BATT, 0);
 
   lv_label_set_text(nSolar, power(b, sizeof b, l.solar));
-  if (!std::isnan(l.solarToday)) lv_label_set_text_fmt(nSolarSub, "%.1f kWh today", l.solarToday);
+  if (!std::isnan(l.solarToday)) lv_label_set_text_fmt(nSolarSub, "%.1f kWh", l.solarToday);
   else lv_label_set_text(nSolarSub, "");
   lv_label_set_text(nAc, l.acConnected ? power(b, sizeof b, fabsf(l.acIn)) : DASH);
-  lv_label_set_text(nAcSub, l.acConnected ? "connected" : "not connected");
+  lv_label_set_text(nAcSub, l.acConnected ? "connected" : "no power");
+  lv_obj_set_style_text_color(nAc, l.acConnected ? C_ACIN : C_MUTED, 0);
   lv_label_set_text(nLoad, power(b, sizeof b, l.house));
   if (!std::isnan(l.dcLoad) && !std::isnan(l.acLoad)) {
     char d[16];
@@ -692,6 +693,7 @@ static void updateAcPage(const Live& l, const Settings& s, bool ok) {
   lv_label_set_text(aTitle, acInName(l, s));
   fmtPower(b, sizeof b, &u, fabsf(l.acIn));
   lv_label_set_text(aPow, ok && l.acConnected && !std::isnan(l.acIn) ? b : BIG_DASH);
+  lv_obj_set_style_text_color(aPow, l.acConnected ? C_ACIN : C_MUTED, 0);
   lv_label_set_text(aPowUnit, u);
   if (!ok) {
     lv_label_set_text(aLine, "");
@@ -716,7 +718,7 @@ static void updateTanksPage(const Live& l, const Settings& s, bool ok) {
   const int nt = ok ? std::min(l.nTanks, R_TANKS) : 0;
   // as many temperatures as still fit (the page shows about five rows)
   const int nm = ok ? std::min(l.nTemps, std::min(R_TEMPS, nt >= 4 ? 1 : nt == 3 ? 2 : 4)) : 0;
-  int y = nt + nm >= 5 ? 52 : 60;
+  int y = nt + nm >= 5 ? 56 : 64;
   for (int i = 0; i < R_TANKS; i++) {
     if (i >= nt) {
       lv_obj_add_flag(kTank[i], LV_OBJ_FLAG_HIDDEN);
@@ -737,7 +739,7 @@ static void updateTanksPage(const Live& l, const Settings& s, bool ok) {
       lv_obj_set_width(kTankFill[i], 0);
     } else {
       lv_label_set_text_fmt(kTankPct[i], "%.0f%%", t.level);
-      lv_obj_set_width(kTankFill[i], (int)(240 * constrain(t.level, 0.0f, 100.0f) / 100));
+      lv_obj_set_width(kTankFill[i], (int)(224 * constrain(t.level, 0.0f, 100.0f) / 100));
     }
   }
   for (int i = 0; i < R_TEMPS; i++) {
@@ -759,7 +761,7 @@ static void updateTanksPage(const Live& l, const Settings& s, bool ok) {
 }
 
 static void updateTodayPage(const Live& l, const Settings& s, bool ok) {
-  lv_label_set_text_fmt(tAcInName, "From %s", acInName(l, s));
+  lv_label_set_text_fmt(tAcInName, "From %s", acInLower(l, s));
   const DayRecord d = data::today();
   if (!d.date) {
     for (lv_obj_t* o : {tSolar, tAcIn, tUsed, tChg, tDis}) lv_label_set_text(o, DASH);

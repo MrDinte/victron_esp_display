@@ -30,6 +30,8 @@ struct Node {
 };
 static Node nSolar, nAcIn, nAcLoad, nDcLoad;
 static lv_obj_t *hubRing, *hubPct, *hubPctUnit, *hubPower, *hubState, *invLine;
+// first-time setup: how to reach the phone page, with a QR code
+static lv_obj_t *setupBox, *setupQr, *setupTitle, *setupSteps;
 
 struct Link {
   lv_point_t pts[2];
@@ -318,6 +320,72 @@ static void buildNow(lv_obj_t* page) {
   buildNode(page, nAcIn, lx, by, true, C_ACIN, ICON_PLUG, "Shore", P_AC);
   buildNode(page, nAcLoad, rx, ty, false, C_LOAD, ICON_HOME, "AC loads", P_AC);
   buildNode(page, nDcLoad, rx, by, false, C_DC, ICON_BULB, "DC loads", P_TODAY);
+
+  // covers the whole page; taps don't reach the page underneath
+  setupBox = plain(page);
+  lv_obj_set_size(setupBox, W, BODY_H);
+  lv_obj_set_style_bg_color(setupBox, C_BG, 0);
+  lv_obj_set_style_bg_opa(setupBox, LV_OPA_COVER, 0);
+  lv_obj_add_flag(setupBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* box = plain(setupBox);
+  lv_obj_set_size(box, 760, 380);
+  lv_obj_align(box, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_set_style_bg_color(box, C_TILE, 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(box, 24, 0);
+  lv_obj_set_style_pad_all(box, 32, 0);
+  // the QR code is always black on white so any phone camera reads it
+  lv_obj_t* card = plain(box);
+  lv_obj_set_size(card, 236, 236);
+  lv_obj_align(card, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_set_style_radius(card, 16, 0);
+  lv_obj_set_style_bg_color(card, lv_color_white(), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  setupQr = lv_qrcode_create(card, 208, lv_color_black(), lv_color_white());
+  lv_obj_center(setupQr);
+  setupTitle = label(box, &lv_font_montserrat_28, C_INK, "");
+  lv_obj_set_pos(setupTitle, 268, 0);
+  setupSteps = label(box, &lv_font_montserrat_20, C_MUTED, "");
+  lv_obj_set_width(setupSteps, 760 - 64 - 268);
+  lv_label_set_long_mode(setupSteps, LV_LABEL_LONG_WRAP);
+  lv_label_set_recolor(setupSteps, true);
+  lv_obj_set_style_text_line_space(setupSteps, 6, 0);
+  lv_obj_set_pos(setupSteps, 268, 52);
+  lv_obj_add_flag(setupBox, LV_OBJ_FLAG_HIDDEN);
+}
+
+/** Before setup (or with no Wi-Fi): show how to reach the phone page, with a QR code for it. */
+static void updateSetup(const Settings& s) {
+  const bool ap = net::apMode();
+  if (!ap && (s.demo || s.host.length())) {
+    lv_obj_add_flag(setupBox, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_clear_flag(setupBox, LV_OBJ_FLAG_HIDDEN);
+  static std::string shown;
+  const std::string addr = net::address();
+  const std::string code = ap ? std::string("WIFI:T:nopass;S:" AP_NAME_STR ";;") : addr;
+  if (code != shown) {
+    shown = code;
+    lv_qrcode_update(setupQr, code.c_str(), code.size());
+  }
+  const char* ink = hx(C_INK);
+  if (ap) {
+    lv_label_set_text(setupTitle, "Set up VicTouch");
+    lv_label_set_text_fmt(setupSteps,
+                          "1.  On your phone, join the Wi-Fi #%s " AP_NAME_STR "# (or scan the code).\n"
+                          "2.  The settings page opens. If it doesn't, go to #%s 192.168.4.1#\n"
+                          "3.  Pick your Wi-Fi, enter your GX device's IP address and Save.\n\n"
+                          "No GX device to hand? Tick #%s Demo# to try it out.",
+                          ink, ink, ink);
+  } else {
+    lv_label_set_text(setupTitle, "Almost there");
+    lv_label_set_text_fmt(setupSteps,
+                          "1.  On a phone on the same Wi-Fi, scan the code or open #%s %s#\n"
+                          "2.  Enter the GX device's IP address (on the GX: Settings, Ethernet or Wi-Fi).\n"
+                          "3.  On the GX, turn on MQTT: Settings, Integrations, MQTT access.",
+                          ink, addr.c_str());
+  }
 }
 
 static void setNode(Node& n, float kw) {
@@ -475,7 +543,7 @@ void create() {
   lv_obj_set_scrollbar_mode(tiles, LV_SCROLLBAR_MODE_OFF);
   lv_obj_t* t[PAGES];
   for (int i = 0; i < PAGES; i++) {
-    const lv_dir_t dir = i == 0 ? LV_DIR_RIGHT : i == PAGES - 1 ? LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
+    const lv_dir_t dir = i == 0 ? (lv_dir_t)LV_DIR_RIGHT : i == PAGES - 1 ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
     t[i] = lv_tileview_add_tile(tiles, i, 0, dir);
     lv_obj_set_scrollbar_mode(t[i], LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(t[i], LV_OBJ_FLAG_SCROLLABLE);
@@ -517,10 +585,11 @@ static void updateInfo(const Live& l, const Settings& s) {
   lv_label_set_text(iAddr, addr.length() ? addr.c_str() : "-");
   lv_label_set_text(iWifi, net::connected() ? net::ssidInUse().c_str() : net::apMode() ? "not connected - setup hotspot is on" : "connecting...");
   if (s.demo) lv_label_set_text(iGx, "Demo data (simulated)");
+  else if (s.host.length() && l.portal[0] && fresh(l)) lv_label_set_text_fmt(iGx, "%s  -  %s  #%s (ID %s)#", s.host.c_str(), victron::status().c_str(), hx(C_MUTED), l.portal);
   else if (s.host.length()) lv_label_set_text_fmt(iGx, "%s  -  %s", s.host.c_str(), victron::status().c_str());
   else lv_label_set_text(iGx, "not set up yet - use your phone");
-  if (l.portal[0] && fresh(l))
-    lv_label_set_text_fmt(iSys, "%s%s%s  #%s (portal %s)#", l.invName, l.invName[0] && l.battName[0] ? ", " : "", l.battName, hx(C_MUTED), l.portal);
+  if (fresh(l) && (l.invName[0] || l.battName[0]))
+    lv_label_set_text_fmt(iSys, "%s%s%s", l.invName, l.invName[0] && l.battName[0] ? ", " : "", l.battName);
   else lv_label_set_text(iSys, "-");
   lv_label_set_text(iErr, l.error[0] ? l.error : "none");
   if (l.updatedMs) lv_label_set_text_fmt(iUpd, "%lu s ago", (unsigned long)((millis() - l.updatedMs) / 1000));
@@ -636,6 +705,7 @@ void update() {
   }
 
   // ---- Now page
+  updateSetup(s);
   lv_label_set_text(nAcIn.label, acInName(l, s));
   if (!ok) {
     for (Node* n : {&nSolar, &nAcIn, &nAcLoad, &nDcLoad}) {
@@ -652,6 +722,7 @@ void update() {
   }
   setNode(nSolar, l.solar);
   setNode(nAcIn, l.acConnected || fabsf(l.acIn) > IDLE_KW ? fabsf(l.acIn) : 0);
+  lv_obj_set_style_text_color(nAcIn.value, l.acConnected || fabsf(l.acIn) > IDLE_KW ? C_ACIN : C_MUTED, 0);
   setNode(nAcLoad, l.acLoad);
   setNode(nDcLoad, l.dcLoad);
 
@@ -687,7 +758,7 @@ void update() {
   {
     char extra[48] = "";
     char t[24];
-    if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) snprintf(extra, sizeof extra, "  -  %s left", t);
+    if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) snprintf(extra, sizeof extra, "\n%s left", t);
     const char* what = l.battery > IDLE_KW ? "Charging" : l.battery < -IDLE_KW ? "Discharging" : "Idle";
     if (!std::isnan(l.battV))
       lv_label_set_text_fmt(hubState, "#%s %s#  %.2f V  %+.1f A%s", hx(bc), what, l.battV, std::isnan(l.battA) ? 0.0f : l.battA, extra);

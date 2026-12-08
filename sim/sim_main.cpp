@@ -1,15 +1,21 @@
-// Renders the firmware's screens to raw RGB565 files, using the real ui.cpp.
+// Renders the firmware's screens to raw RGB565 files, using the real UI code.
+//   render <scene> <page> <out.raw>
+// Scenes: day (solar charging, off shore), shore (plugged in, charging), night (on battery,
+// low), error (can't reach the GX), setup (not set up yet), bare (a GX with only a battery monitor).
 #include <lvgl.h>
+
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
+#include <vector>
+
+#include "data.h"
 #include "model.h"
 #include "net.h"
+#include "screen_size.h"
 #include "ui.h"
 #include "ui_common.h"
-#include "screen_size.h"
-#include "vpn.h"
-#include "data.h"
-#include <vector>
+#include "victron.h"
 
 static uint32_t fakeMs = 100000;
 uint32_t millis() { return fakeMs; }
@@ -20,75 +26,76 @@ void liveSet(const Live& v) { L = v; }
 
 static Settings S;
 
-// ---- fake history: a sunny-ish month -------------------------------------------
-void allocateFlows(float solar, float house, float grid, float battery, float f[FLOW_COUNT]) {
-  float s = fmaxf(0, solar), b = fmaxf(0, -battery), g = fmaxf(0, grid);
-  const float nh = fmaxf(0, house), nb = fmaxf(0, battery), ne = fmaxf(0, -grid);
-  f[SOLAR_HOUSE] = fminf(s, nh); s -= f[SOLAR_HOUSE];
-  f[SOLAR_BATT] = fminf(s, nb); s -= f[SOLAR_BATT];
-  f[SOLAR_GRID] = fminf(s, ne);
-  f[BATT_HOUSE] = fminf(b, nh - f[SOLAR_HOUSE]); b -= f[BATT_HOUSE];
-  f[BATT_GRID] = fminf(b, ne - f[SOLAR_GRID]);
-  f[GRID_HOUSE] = fminf(g, nh - f[SOLAR_HOUSE] - f[BATT_HOUSE]); g -= f[GRID_HOUSE];
-  f[GRID_BATT] = fminf(g, nb - f[SOLAR_BATT]);
-}
-
+// ---- fake history: a month of camper days -----------------------------------------
 static std::vector<MinuteSample> mins;
 static std::vector<DayRecord> dayv;  // 30 days, oldest first; last = today
 static void makeHistory(time_t now) {
-  struct tm t; localtime_r(&now, &t);
-  float soc = 40;
+  struct tm t;
+  localtime_r(&now, &t);
+  float soc = 70;
   for (int d = 29; d >= 0; d--) {
-    DayRecord r; struct tm dt = t; dt.tm_mday -= d; dt.tm_hour = 12; mktime(&dt);
+    DayRecord r;
+    struct tm dt = t;
+    dt.tm_mday -= d;
+    dt.tm_hour = 12;
+    mktime(&dt);
     r.date = (dt.tm_year + 1900) * 10000 + (dt.tm_mon + 1) * 100 + dt.tm_mday;
-    const float weather = 0.65f + 0.35f * (0.5f + 0.5f * sinf(d * 1.7f));
+    const float weather = 0.55f + 0.45f * (0.5f + 0.5f * sinf(d * 1.7f));
+    const bool shoreDay = d % 6 == 2;  // a powered site now and then
     const int lastMin = d == 0 ? t.tm_hour * 60 + t.tm_min : 1440;
     for (int m = 0; m < lastMin; m++) {
       const float h = m / 60.0f;
-      const float pv = 7.0f * powf(fmaxf(0, sinf(3.14159f * (h - 6) / 13)), 1.3f) * weather;
-      const float load = 0.4f + 1.2f * expf(-powf(h - 7.5f, 2) / 1.3f) + 1.9f * expf(-powf(h - 18.5f, 2) / 3.9f) + ((m / 37) % 9 == 0 ? 1.5f : 0);
-      float ess = 0; const float sur = pv - load;
-      if (sur > 0 && soc < 100) ess = fminf(sur, 5); if (sur < 0 && soc > 10) ess = -fminf(-sur, 5);
-      soc = fminf(100, fmaxf(0, soc + ess / 60 / 13.5f * 100));
-      const float grid = load + ess - pv, hh = 1 / 60.0f;
-      r.solar += pv * hh; r.house += load * hh; r.imp += fmaxf(0, grid) * hh; r.exp += fmaxf(0, -grid) * hh;
-      r.chg += fmaxf(0, ess) * hh; r.dis += fmaxf(0, -ess) * hh;
-      float f[FLOW_COUNT]; allocateFlows(pv, load, grid, ess, f);
-      for (int k = 0; k < FLOW_COUNT; k++) r.flows[k] += f[k] * hh;
-      r.spent += fmaxf(0, grid) * hh * 0.325f; r.earned += fmaxf(0, -grid) * hh * 0.06f;
-      dt.tm_hour = m / 60; dt.tm_min = m % 60; dt.tm_sec = 0;
+      const float pv = 0.62f * powf(fmaxf(0, sinf(3.14159f * (h - 6) / 13)), 1.3f) * weather;
+      const float dc = 0.025f + ((m / 7) % 3 == 0 ? 0.06f : 0);  // fridge cycling
+      const float ac = 0.02f + 0.9f * expf(-powf(h - 7.5f, 2) / 0.3f) + 0.6f * expf(-powf(h - 18.5f, 2) / 0.8f);
+      const float shore = shoreDay && h > 9 && h < 21 ? fmaxf(0, ac + 0.4f * (soc < 95)) : 0;
+      const float batt = pv + shore - ac - dc;
+      soc = fminf(100, fmaxf(5, soc + batt / 60 / 2.56f * 100));  // 200 Ah at 12.8 V
+      const float hh = 1 / 60.0f;
+      r.solar += pv * hh;
+      r.acLoad += ac * hh;
+      r.dcLoad += dc * hh;
+      r.acIn += shore * hh;
+      r.chg += fmaxf(0, batt) * hh;
+      r.dis += fmaxf(0, -batt) * hh;
+      r.socMin = fminf(r.socMin, soc);
+      r.socMax = fmaxf(r.socMax, soc);
+      dt.tm_hour = m / 60;
+      dt.tm_min = m % 60;
+      dt.tm_sec = 0;
       const time_t ts = mktime(&dt);
-      if (now - ts < 24 * 3600) mins.push_back({(uint32_t)ts, pv, load, grid, ess, soc});
+      if (now - ts < 24 * 3600) mins.push_back({(uint32_t)ts, pv, ac + dc, shore, batt, soc});
     }
     dayv.push_back(r);
   }
 }
+
 namespace data {
-int minutes(MinuteSample* out, int max) { int n = 0; for (auto& m : mins) if (n < max) out[n++] = m; return n; }
-void days(DayRecord* out, int n) { for (int i = 0; i < n; i++) out[i] = dayv[30 - n + i]; }
+int minutes(MinuteSample* out, int max) {
+  int n = 0;
+  for (auto& m : mins)
+    if (n < max) out[n++] = m;
+  return n;
+}
+void days(DayRecord* out, int n) {
+  for (int i = 0; i < n; i++) out[i] = dayv[30 - n + i];
+}
 DayRecord today() { return dayv.back(); }
-Forecast forecast() { Forecast f; f.ok = true; f.fromWeather = true; f.today = 31.6f; f.tomorrow = 27.9f; return f; }
 uint32_t version() { return 1; }
-}
-namespace vpn {
-// SIM_TS="Tailscale: key rejected" etc. (round screen)
-std::string brief() { return std::getenv("SIM_TS") ? std::getenv("SIM_TS") : ""; }
-Diag diag() {
-  Diag d;
-  if (!std::getenv("SIM_TS")) { d.state = "off"; return d; }
-  d.on = true;
-  d.home = "homeassistant";
-  if (std::string(std::getenv("SIM_TS")).find("connected") != std::string::npos) {
-    d.connected = true; d.state = "connected"; d.ip = "100.101.102.7";
-    d.homeFound = true; d.homeIp = "100.88.1.20"; d.homeDirect = !std::getenv("SIM_RELAY");
-  } else d.state = "key rejected";
-  return d;
-}
-}
+void addReading(const Live&) {}
+}  // namespace data
+
+namespace victron {
+std::string status() { return std::getenv("SIM_GXERR") ? std::getenv("SIM_GXERR") : "connected"; }
+bool connected() { return !std::getenv("SIM_GXERR"); }
+int messagesPerMinute() { return 412; }
+}  // namespace victron
+
 namespace board {
 // SIM_BATT=<volts> for the round screen's own battery (default 3.95 V)
 float batteryVolts() { return std::getenv("SIM_BATT") ? (float)atof(std::getenv("SIM_BATT")) : 3.95f; }
-}
+}  // namespace board
+
 namespace net {
 Settings settings() { return S; }
 uint32_t settingsVersion() { return 1; }
@@ -96,8 +103,8 @@ bool apMode() { return std::getenv("SIM_AP") != nullptr; }
 // SIM_WIFIERR="Wrong Wi-Fi password" etc.
 std::string wifiProblem(bool) { return std::getenv("SIM_WIFIERR") ? std::getenv("SIM_WIFIERR") : ""; }
 bool connected() { return !apMode(); }
-std::string address() { return apMode() ? std::string("Join Wi-Fi \"GridCheck-Setup\"") : std::string("http://192.168.1.77/"); }
-std::string ssidInUse() { return "HomeWiFi"; }
+std::string address() { return apMode() ? std::string("Join Wi-Fi \"" AP_NAME_STR "\"") : std::string("http://192.168.1.77/"); }
+std::string ssidInUse() { return "CamperWiFi"; }
 void factoryReset() {}
 void restart() {}
 void setPalette(uint8_t p) { S.palette = p; }
@@ -109,8 +116,7 @@ static bool simHotspot = std::getenv("SIM_HOTSPOT") != nullptr;
 void openSetupHotspot() { simHotspot = true; }
 void closeSetupHotspot() { simHotspot = false; }
 bool setupHotspotByHand() { return simHotspot; }
-void setPrices(const Tariff& t, const std::string& sup) { S.tariff = t; S.supplier = sup; }
-}
+}  // namespace net
 
 namespace ota {
 Status status() {
@@ -122,7 +128,7 @@ Status status() {
 bool updateAvailable() { return std::getenv("SIM_OTA") != nullptr; }
 void checkNow() {}
 bool installOnline(std::string&) { return true; }
-}
+}  // namespace ota
 
 // SIM_TIME=<epoch seconds> pins the clock for repeatable screenshots.
 extern "C" time_t time(time_t* t) {
@@ -142,81 +148,128 @@ static void flush(lv_disp_drv_t* d, const lv_area_t* a, lv_color_t* px) {
   lv_disp_flush_ready(d);
 }
 
+static void name(char* dst, size_t n, const char* s) { snprintf(dst, n, "%s", s); }
+
+/** A camper with two solar chargers, a Multi, a battery monitor, three tanks and three temperatures. */
+static void camper(Live& l) {
+  l = Live();
+  l.ok = true;
+  l.updatedMs = fakeMs;
+  name(l.portal, sizeof l.portal, "c0619ab1d2e3");
+  name(l.battName, sizeof l.battName, "SmartShunt 500A");
+  name(l.invName, sizeof l.invName, "MultiPlus 12/3000/120");
+  l.capacityAh = 200;
+  l.acInType = 3;  // AC input 1 is shore power
+  l.solarYesterday = 2.84f;
+  l.nMppt = 2;
+  name(l.mppt[0].name, sizeof l.mppt[0].name, "Roof MPPT 100/30");
+  name(l.mppt[1].name, sizeof l.mppt[1].name, "Portable panel 75/15");
+  l.nTanks = 3;
+  name(l.tanks[0].name, sizeof l.tanks[0].name, "Fresh water");
+  l.tanks[0].fluid = 1, l.tanks[0].level = 64, l.tanks[0].capacity = 0.1f, l.tanks[0].remaining = 0.064f;
+  name(l.tanks[1].name, sizeof l.tanks[1].name, "Grey water");
+  l.tanks[1].fluid = 2, l.tanks[1].level = 38, l.tanks[1].capacity = 0.08f, l.tanks[1].remaining = NAN;
+  name(l.tanks[2].name, sizeof l.tanks[2].name, "LPG");
+  l.tanks[2].fluid = 8, l.tanks[2].level = 12, l.tanks[2].capacity = NAN, l.tanks[2].remaining = NAN;
+  l.nTemps = 3;
+  name(l.temps[0].name, sizeof l.temps[0].name, "Inside");
+  l.temps[0].c = 22.4f, l.temps[0].humidity = 48, l.temps[0].type = 3;
+  name(l.temps[1].name, sizeof l.temps[1].name, "Outside");
+  l.temps[1].c = 14.1f, l.temps[1].humidity = NAN, l.temps[1].type = 4;
+  name(l.temps[2].name, sizeof l.temps[2].name, "Fridge");
+  l.temps[2].c = 3.6f, l.temps[2].humidity = NAN, l.temps[2].type = 1;
+}
+
 int main(int argc, char** argv) {
-  setenv("TZ", "AEST-10", 1); tzset();
+  setenv("TZ", "AEST-10", 1);
+  tzset();
   lv_init();
   static lv_color_t buf[SW * 100];
-  static lv_disp_draw_buf_t db; lv_disp_draw_buf_init(&db, buf, nullptr, SW * 100);
-  static lv_disp_drv_t dd; lv_disp_drv_init(&dd);
-  dd.hor_res = SW; dd.ver_res = SH; dd.flush_cb = flush; dd.draw_buf = &db; lv_disp_drv_register(&dd);
+  static lv_disp_draw_buf_t db;
+  lv_disp_draw_buf_init(&db, buf, nullptr, SW * 100);
+  static lv_disp_drv_t dd;
+  lv_disp_drv_init(&dd);
+  dd.hor_res = SW;
+  dd.ver_res = SH;
+  dd.flush_cb = flush;
+  dd.draw_buf = &db;
+  lv_disp_drv_register(&dd);
 
-  S.host = "192.168.1.50"; S.demo = false;
-  if (const char* sup = getenv("SIM_SUPPLIER")) S.supplier = sup;
-  S.tariff.set = true; S.tariff.buy = 32.5f; S.tariff.sell = 6; S.tariff.supply = 110;
-  if (const char* tou = getenv("SIM_TOU")) {
-    // SIM_TOU=free|peak|off: one period covering the whole day, plus a dearer one elsewhere in the week
-    S.tariff.p[0].used = true; S.tariff.p[0].start = 0; S.tariff.p[0].end = 1439;
-    S.tariff.p[1].used = true; S.tariff.p[1].start = 1439; S.tariff.p[1].end = 0; S.tariff.p[1].price = 60; strcpy(S.tariff.p[1].name, "Peak");
-    if (!strcmp(tou, "free")) { strcpy(S.tariff.p[0].name, "Free"); S.tariff.p[0].price = 0; }
-    if (!strcmp(tou, "peak")) { strcpy(S.tariff.p[0].name, "Peak"); S.tariff.p[0].price = 60; S.tariff.p[1].price = 10; strcpy(S.tariff.p[1].name, "Off-peak"); }
-    if (!strcmp(tou, "off")) { strcpy(S.tariff.p[0].name, "Off-peak"); S.tariff.p[0].price = 18.5f; }
-    if (!strcmp(tou, "plan")) {  // a typical plan: Off-peak, Free window, weekday Peak, Shoulder at other times
-      S.tariff = Tariff(); S.tariff.set = true; S.tariff.buy = 28; S.tariff.sell = 6; S.tariff.supply = 110; strcpy(S.tariff.baseName, "Shoulder");
-      auto P = [](TouPeriod& p, const char* n, int a, int b, int d, float c) { p.used = true; strcpy(p.name, n); p.start = a; p.end = b; p.days = d; p.price = c; };
-      P(S.tariff.p[0], "Off-peak", 22 * 60, 7 * 60, TOU_EVERY_DAY, 18);
-      P(S.tariff.p[1], "Free", 11 * 60, 14 * 60, TOU_EVERY_DAY, 0);
-      P(S.tariff.p[2], "Peak", 15 * 60, 21 * 60, TOU_WEEKDAYS, 52);
-    }
-  }
-  if (getenv("SIM_FIT")) {  // feed-in 10c from 16:00 to 21:00 for the first 10 kWh a day, 0c otherwise
-    S.tariff.sellTimed = true; S.tariff.sellStart = 16 * 60; S.tariff.sellEnd = 21 * 60; S.tariff.sellCapKWh = 10; S.tariff.sell = 10;
-  }
+  S.host = "192.168.1.50";
   makeHistory(time(nullptr));
   const char* scene = argc > 1 ? argv[1] : "day";
-  L.ok = true; L.updatedMs = fakeMs;
-  if (!strcmp(scene, "day")) { L.solarToday = NAN; L.solar = 3.43f; L.battery = 2.72f; L.grid = 0.01f; L.house = 0.71f; L.soc = 58; L.solarToday = 13.0f; L.solarYesterday = 33.5f; L.capacityKWh = 13.5f; L.availKWh = 6.5f; L.roomKWh = 5.7f; L.reserve = 10; L.soh = 99.2f; L.tempC = 26.1f; }
-  if (!strcmp(scene, "night")) { L.solar = 0; L.battery = -1.83f; L.grid = 0.02f; L.house = 1.85f; L.soc = 37; L.solarToday = 31.4f; L.solarYesterday = 33.5f; }
-  if (!strcmp(scene, "export")) { L.solar = 6.8f; L.battery = 0; L.grid = -5.9f; L.house = 0.9f; L.soc = 100; L.solarToday = 24.2f; L.solarYesterday = 29.9f; }
-  if (!strcmp(scene, "error")) { L = Live(); L.ok = false; L.updatedMs = 1; strcpy(L.error, "the inverter hung up while reading 30005 from unit 247. Is another device (e.g. Home Assistant) connected to it?"); }
-  if (!strcmp(scene, "setup")) { L = Live(); S.host = ""; }
+  camper(L);
+  const DayRecord td = dayv.back();
+  if (!strcmp(scene, "day")) {
+    L.solar = 0.412f, L.acIn = 0, L.acLoad = 0.085f, L.dcLoad = 0.047f;
+    L.battery = L.solar - L.acLoad - L.dcLoad, L.soc = 76, L.battV = 13.42f, L.battA = 20.6f, L.battTemp = 19.5f;
+    L.consumedAh = -48.2f, L.ttgMin = NAN, L.solarToday = 1.96f, L.sysState = 9, L.invMode = 3;
+    L.acSource = 3, L.acConnected = false, L.acInLimit = 15, L.acOutV = 230.4f, L.acOutHz = 50.0f;
+    L.mppt[0].kw = 0.318f, L.mppt[0].pvV = 38.6f, L.mppt[0].todayKWh = 1.52f, L.mppt[0].state = 3;
+    L.mppt[1].kw = 0.094f, L.mppt[1].pvV = 21.2f, L.mppt[1].todayKWh = 0.44f, L.mppt[1].state = 3;
+  } else if (!strcmp(scene, "shore")) {
+    L.solar = 0.021f, L.acIn = 0.96f, L.acLoad = 0.31f, L.dcLoad = 0.052f;
+    L.battery = 0.62f, L.soc = 88, L.battV = 14.21f, L.battA = 43.4f, L.battTemp = 21.0f;
+    L.consumedAh = -24.0f, L.ttgMin = NAN, L.solarToday = 2.31f, L.sysState = 4, L.invMode = 3;
+    L.acSource = 3, L.acConnected = true, L.acInV = 238.6f, L.acInHz = 50.02f, L.acInA = 4.1f, L.acInLimit = 15;
+    L.acOutV = 238.1f, L.acOutHz = 50.0f;
+    L.mppt[0].kw = 0.017f, L.mppt[0].pvV = 19.2f, L.mppt[0].todayKWh = 1.81f, L.mppt[0].state = 5;
+    L.mppt[1].kw = 0.004f, L.mppt[1].pvV = 14.4f, L.mppt[1].todayKWh = 0.50f, L.mppt[1].state = 5;
+  } else if (!strcmp(scene, "night")) {
+    L.solar = 0, L.acIn = 0, L.acLoad = 0.21f, L.dcLoad = 0.064f;
+    L.battery = -0.274f, L.soc = 18, L.battV = 12.71f, L.battA = -21.6f, L.battTemp = 12.0f;
+    L.consumedAh = -164.0f, L.ttgMin = 101, L.solarToday = 2.62f, L.sysState = 9, L.invMode = 3;
+    L.acSource = 240, L.acConnected = false, L.acInLimit = 15, L.acOutV = 230.0f, L.acOutHz = 50.0f;
+    L.mppt[0].kw = 0, L.mppt[0].pvV = 0.4f, L.mppt[0].todayKWh = 2.03f, L.mppt[0].state = 0;
+    L.mppt[1].kw = 0, L.mppt[1].pvV = 0.2f, L.mppt[1].todayKWh = 0.59f, L.mppt[1].state = 0;
+    L.tanks[1].level = 86;
+    snprintf(L.alarm, sizeof L.alarm, "%s", "");
+  } else if (!strcmp(scene, "bare")) {
+    // only a battery monitor on the GX: no solar, no inverter, no tanks
+    L = Live();
+    L.ok = true, L.updatedMs = fakeMs;
+    name(L.battName, sizeof L.battName, "BMV-712");
+    L.soc = 64, L.battV = 12.98f, L.battA = -3.2f, L.battery = -0.041f, L.ttgMin = 1260, L.consumedAh = -36;
+    L.dcLoad = 0.041f;
+  } else if (!strcmp(scene, "error")) {
+    L = Live();
+    L.ok = false;
+    L.updatedMs = 1;
+    snprintf(L.error, sizeof L.error, "%s", "The GX device is there but MQTT is off: Settings, Integrations, MQTT access.");
+    setenv("SIM_GXERR", L.error, 1);
+  } else if (!strcmp(scene, "setup")) {
+    L = Live();
+    S.host = "";
+  }
+  (void)td;
+  L.house = L.acLoad + (std::isnan(L.dcLoad) ? 0 : L.dcLoad);
 
-  if (getenv("SIM_REMOTE")) L.remote = true;
-  if (getenv("SIM_TS")) S.tsOn = true;  // round screen reading through Tailscale
-  if (getenv("SIM_PALETTE")) S.palette = atoi(getenv("SIM_PALETTE"));
+  if (getenv("SIM_SHORE_NAME")) S.acName = (uint8_t)atoi(getenv("SIM_SHORE_NAME"));
+  if (getenv("SIM_PALETTE")) S.palette = (uint8_t)atoi(getenv("SIM_PALETTE"));
   if (getenv("SIM_LIGHT")) S.theme = 1;
-  if (getenv("SIM_PALETTE") || getenv("SIM_LIGHT")) ui::applyPalette(S.palette, S.theme == 1);
+  if (getenv("SIM_F")) S.celsius = false;
+  ui::applyPalette(S.palette, S.theme == 1);
   ui::create();
-  for (int i = 0; i < 60; i++) { fakeMs += 33; lv_tick_inc(33); lv_timer_handler(); }
+  for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
 #ifdef GC_KNOB18
-    const char* pages[] = {"now", "battery", "solar", "money", "today", "settings", "screen", "connection"};
+    const char* pages[] = {"now", "battery", "solar", "ac", "tanks", "today", "settings", "screen", "connection"};
 #else
-    const char* pages[] = {"now", "today", "solar", "money", "flow", "battery", "history", "info"};
+    const char* pages[] = {"now", "battery", "solar", "ac", "tanks", "today", "history", "info"};
 #endif
-    for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++) if (!strcmp(argv[2], pages[i])) ui::showPage(i);
-    if (!strcmp(argv[2], "history7") || !strcmp(argv[2], "history30") || !strcmp(argv[2], "money30") || !strcmp(argv[2], "flow30")) {
-      ui::showPage(!strncmp(argv[2], "history", 7) ? 6 : !strncmp(argv[2], "money", 5) ? 3 : 4);
-      if (!strcmp(argv[2], "history7")) ui::setRanges(7, 7, 1);
-      if (!strcmp(argv[2], "history30")) ui::setRanges(30, 7, 1);
-      if (!strcmp(argv[2], "money30")) ui::setRanges(1, 30, 1);
-      if (!strcmp(argv[2], "flow30")) ui::setRanges(1, 7, 30);
-    }
-  }
-  if (argc > 2 && !strcmp(argv[2], "prices")) { ui::showPage(7); ui::openPrices(); }
-  if (argc > 2 && !strcmp(argv[2], "prices-end")) {  // scrolled down to feed-in and supply
-    ui::showPage(7); ui::openPrices();
-    lv_obj_t* col = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), 0), 3);
-    lv_obj_update_layout(col);
-    lv_obj_scroll_to_y(col, LV_COORD_MAX, LV_ANIM_OFF);
-  }
-  if (argc > 2 && !strcmp(argv[2], "prices-list")) {  // supplier list open
-    ui::showPage(7); ui::openPrices();
-    lv_obj_t* dd = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_layer_top(), 0), 3), 0);
-    dd = lv_obj_get_child(dd, 1);
-    lv_dropdown_open(dd);
+    for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
+      if (!strcmp(argv[2], pages[i])) ui::showPage(i);
+#ifndef GC_KNOB18
+    if (!strcmp(argv[2], "history7")) ui::showPage(6), ui::setRanges(7);
+    if (!strcmp(argv[2], "history30")) ui::showPage(6), ui::setRanges(30);
+#endif
   }
   ui::update();
-  for (int i = 0; i < 30; i++) { fakeMs += 33; lv_tick_inc(33); lv_timer_handler(); }
-  FILE* f = fopen(argc > 3 ? argv[3] : "out.raw", "wb"); fwrite(fb, 2, SW * SH, f); fclose(f);
+  for (int i = 0; i < 30; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
+  ui::update();
+  for (int i = 0; i < 30; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
+  FILE* f = fopen(argc > 3 ? argv[3] : "out.raw", "wb");
+  fwrite(fb, 2, SW * SH, f);
+  fclose(f);
   return 0;
 }

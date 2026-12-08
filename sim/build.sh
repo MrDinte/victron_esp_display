@@ -27,7 +27,7 @@ else
   OUT=build/render
 fi
 rm -f $A/*.o
-for u in $UI ui_common tariff; do g++ -std=c++17 $FLAGS -c ../src/$u.cpp -o $A/$u.o; done
+for u in $UI ui_common victron_store; do g++ -std=c++17 $FLAGS -c ../src/$u.cpp -o $A/$u.o; done
 g++ -std=c++17 $FLAGS -c sim_main.cpp -o $A/sim_main.o
 g++ build/lvgl/*.o $A/*.o -o $OUT -lm
 echo "built sim/$OUT"

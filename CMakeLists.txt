@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16.0)
-# Stamp the firmware with the GridCheck version from platformio.ini (EH_VERSION),
+# Stamp the firmware with the VicTouch version from platformio.ini (EH_VERSION),
 # so the update code can tell which version a firmware slot holds.
 file(READ ${CMAKE_CURRENT_LIST_DIR}/platformio.ini PIO_INI)
 string(REGEX MATCH "EH_VERSION=\\\\\"([0-9.]+)" _ver "${PIO_INI}")
@@ -13,12 +13,10 @@ if(NOT DEFINED GC_BOARD)
 endif()
 if(GC_BOARD STREQUAL "knob18")
   set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.knob18")
-  set(GC_PROJECT gridcheck-knob18)
+  set(GC_PROJECT victouch-knob18)
 else()
   set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
-  set(GC_PROJECT gridcheck)
-  # Tailscale (components/microlink) is only for the round screen
-  set(EXCLUDE_COMPONENTS microlink)
+  set(GC_PROJECT victouch)
 endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(${GC_PROJECT})

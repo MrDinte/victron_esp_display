@@ -67,6 +67,7 @@ const char* const TOPICS[] = {
     "system/0/Ac/Grid/+/Power",
     "system/0/Ac/Genset/+/Power",
     "system/0/Ac/ActiveIn/Source",
+    "settings/0/Settings/SystemSetup/AcInput1",
     "system/0/Ac/PvOnGrid/+/Power",
     "system/0/Ac/PvOnOutput/+/Power",
     "system/0/Ac/PvOnGenset/+/Power",
@@ -335,6 +336,8 @@ void Store::compose(Live& o) const {
   // ---- AC in, loads
   const float src = num("system/0/Ac/ActiveIn/Source");
   o.acSource = std::isnan(src) ? SRC_NONE : (int)src;
+  const float type = num("settings/0/Settings/SystemSetup/AcInput1");  // 1 grid, 2 generator, 3 shore
+  o.acInType = std::isnan(type) ? SRC_NONE : (int)type;
   o.acIn = (orZero(sum3(*this, "system/0/Ac/Grid/L%d/Power")) + orZero(sum3(*this, "system/0/Ac/Genset/L%d/Power"))) / 1000;
   o.acLoad = orZero(sum3(*this, "system/0/Ac/Consumption/L%d/Power")) / 1000;
   const float dc = num("system/0/Dc/System/Power");

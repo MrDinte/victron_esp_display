@@ -3,10 +3,15 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p out
-for scene in day night export error setup; do ./build/render $scene now out/$scene.raw; done
-./build/render day info out/info.raw
-for pg in today solar money money30 flow flow30 battery history history7 history30; do ./build/render day $pg out/p-$pg.raw; done
+for scene in day shore night bare error setup; do ./build/render $scene now out/$scene.raw; done
+for pg in battery solar ac tanks today history history7 history30 info; do ./build/render day $pg out/p-$pg.raw; done
+for pg in battery ac tanks; do ./build/render night $pg out/night-$pg.raw; ./build/render shore $pg out/shore-$pg.raw; done
+./build/render bare battery out/bare-battery.raw
+./build/render bare solar out/bare-solar.raw
+./build/render error info out/error-info.raw
 SIM_AP=1 ./build/render setup now out/setup-ap.raw
+SIM_LIGHT=1 ./build/render day now out/light.raw
+for p in 1 2 3; do SIM_PALETTE=$p ./build/render day now out/palette$p.raw; SIM_PALETTE=$p SIM_LIGHT=1 ./build/render day now out/palette$p-light.raw; done
 python3 - <<'PY'
 import glob, struct
 from PIL import Image

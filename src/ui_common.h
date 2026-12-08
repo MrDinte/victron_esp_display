@@ -67,6 +67,8 @@ void fmtTemp(char* buf, size_t n, float c, bool celsius);
 bool duration(char* buf, size_t n, float minutes);
 /** What the AC input is called: Shore, Grid, Generator (from the settings or the GX device). */
 const char* acInName(const Live& l, const Settings& s);
+/** The same in lower case for the middle of a sentence ("On shore power"). */
+const char* acInLower(const Live& l, const Settings& s);
 /** Icon glyph for a tank's fluid. */
 const char* tankIcon(int fluid);
 /** Battery charge low (at or below the warning level)? */

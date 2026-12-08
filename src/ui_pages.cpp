@@ -67,8 +67,6 @@ static lv_obj_t* factRow(lv_obj_t* col, const char* name, int h, bool line = tru
   return v;
 }
 
-static lv_obj_t* caption(lv_obj_t* value) { return (lv_obj_t*)lv_obj_get_user_data(lv_obj_get_parent(value)); }
-
 /** Segmented range switch, e.g. "7 days | 30 days". */
 struct Seg {
   lv_obj_t* obj;
@@ -76,6 +74,8 @@ struct Seg {
   const int* values;
   bool changed = true;
 };
+
+static constexpr lv_style_selector_t ITEMS_CHECKED = (lv_style_selector_t)LV_PART_ITEMS | LV_STATE_CHECKED;
 
 static void segEvent(lv_event_t* e) {
   Seg* s = (Seg*)lv_event_get_user_data(e);
@@ -107,9 +107,9 @@ static void makeSeg(lv_obj_t* page, Seg& s, const char** map, const int* values,
   lv_obj_set_style_radius(s.obj, 22, LV_PART_ITEMS);
   lv_obj_set_style_text_color(s.obj, C_MUTED, LV_PART_ITEMS);
   lv_obj_set_style_text_font(s.obj, &lv_font_montserrat_18, LV_PART_ITEMS);
-  lv_obj_set_style_bg_opa(s.obj, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_color(s.obj, C_INK, LV_PART_ITEMS | LV_STATE_CHECKED);
-  lv_obj_set_style_text_color(s.obj, C_BG, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_opa(s.obj, LV_OPA_COVER, ITEMS_CHECKED);
+  lv_obj_set_style_bg_color(s.obj, C_INK, ITEMS_CHECKED);
+  lv_obj_set_style_text_color(s.obj, C_BG, ITEMS_CHECKED);
   lv_obj_add_event_cb(s.obj, segEvent, LV_EVENT_VALUE_CHANGED, &s);
 }
 
@@ -168,9 +168,14 @@ static void makeChart(lv_obj_t* page, ChartBox& b, lv_chart_type_t type, int x, 
   }
 }
 
+/** Labels under the chart: one per point of a bar chart (centred on its group of bars, the way
+ *  LVGL places them), or spread evenly under a line chart. */
 static void placeXLabels(ChartBox& b, int count, const char* const* texts) {
   const lv_coord_t x0 = lv_obj_get_x(b.chart), w = lv_obj_get_width(b.chart) - lv_obj_get_style_pad_right(b.chart, 0);
   const lv_coord_t y = lv_obj_get_y(b.chart) + lv_obj_get_height(b.chart) + 6;
+  const bool bars = lv_chart_get_type(b.chart) == LV_CHART_TYPE_BAR && count > 1;
+  const int gap = lv_obj_get_style_pad_column(b.chart, LV_PART_MAIN);
+  const int blockW = bars ? (w - (count - 1) * gap) / count : 0;
   for (int i = 0; i < b.nx; i++) {
     if (i >= count || !texts[i] || !texts[i][0]) {
       lv_obj_add_flag(b.xlabels[i], LV_OBJ_FLAG_HIDDEN);
@@ -178,7 +183,8 @@ static void placeXLabels(ChartBox& b, int count, const char* const* texts) {
     }
     lv_obj_clear_flag(b.xlabels[i], LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(b.xlabels[i], texts[i]);
-    lv_obj_set_pos(b.xlabels[i], x0 + (lv_coord_t)((i + 0.5f) * w / count) - 40, y);
+    const int cx = bars ? (w - blockW) * i / (count - 1) + blockW / 2 : (int)((i + 0.5f) * w / count);
+    lv_obj_set_pos(b.xlabels[i], x0 + cx - 40, y);
   }
 }
 
@@ -396,7 +402,7 @@ void updateSolar(const Live& l, bool) {
 // AC: the AC input (shore / grid / generator), the inverter/charger, AC loads
 // ============================================================================
 static lv_obj_t *aInTitle, *aInPow, *aInPowU, *aInState, *aInV, *aInA, *aInHz, *aInLim;
-static lv_obj_t *aInvName, *aInvState, *aInvMode, *aOutV, *aOutHz;
+static lv_obj_t *aInvProduct, *aInvState, *aInvMode, *aOutV;
 static lv_obj_t *aLoadPow, *aLoadPowU, *aDcPow, *aDcPowU;
 
 static lv_obj_t* card(lv_obj_t* page, int x, int w, const char* icon, lv_color_t color, const char* title, lv_obj_t** titleOut) {
@@ -437,14 +443,17 @@ void buildAc(lv_obj_t* page) {
   aInHz = factRow(c1, "Frequency", 44);
   aInLim = factRow(c1, "Input limit", 44, false);
 
-  lv_obj_t* c2 = card(page, 24 + cw + 16, cw, ICON_STATION, C_BATT, "Inverter/charger", &aInvName);
+  lv_obj_t* c2 = card(page, 24 + cw + 16, cw, ICON_STATION, C_BATT, "Inverter/charger", nullptr);
   lv_obj_t* st = plain(c2);
   lv_obj_set_size(st, LV_PCT(100), 80);
+  aInvProduct = label(st, &lv_font_montserrat_16, C_MUTED, "");
+  lv_obj_set_width(aInvProduct, LV_PCT(100));
+  lv_label_set_long_mode(aInvProduct, LV_LABEL_LONG_DOT);
+  lv_obj_align(aInvProduct, LV_ALIGN_TOP_LEFT, 0, 4);
   aInvState = label(st, &lv_font_montserrat_32, C_BATT, "-");
-  lv_obj_align(aInvState, LV_ALIGN_BOTTOM_LEFT, 0, -10);
+  lv_obj_align(aInvState, LV_ALIGN_BOTTOM_LEFT, 0, -6);
   aInvMode = factRow(c2, "Switch", 44);
-  aOutV = factRow(c2, "Output voltage", 44);
-  aOutHz = factRow(c2, "Output frequency", 44, false);
+  aOutV = factRow(c2, "Output", 44, false);
 
   lv_obj_t* c3 = card(page, 24 + 2 * (cw + 16), cw, ICON_HOME, C_LOAD, "AC loads", nullptr);
   aLoadPow = bigIn(c3, C_LOAD, &aLoadPowU);
@@ -472,6 +481,7 @@ void updateAc(const Live& l, bool) {
   const bool ok = fresh(l);
   lv_label_set_text(aInTitle, acInName(l, s));
   setBig(aInPow, aInPowU, fabsf(l.acIn), ok);
+  lv_obj_set_style_text_color(aInPow, l.acConnected ? C_ACIN : C_MUTED, 0);
   setBig(aLoadPow, aLoadPowU, l.acLoad, ok);
   setBig(aDcPow, aDcPowU, l.dcLoad, ok);
   auto num = [](lv_obj_t* o, float v, const char* fmt) {
@@ -479,7 +489,7 @@ void updateAc(const Live& l, bool) {
     else lv_label_set_text_fmt(o, fmt, v);
   };
   if (!ok) {
-    for (lv_obj_t* o : {aInState, aInV, aInA, aInHz, aInLim, aInvState, aInvMode, aOutV, aOutHz}) lv_label_set_text(o, "-");
+    for (lv_obj_t* o : {aInState, aInV, aInA, aInHz, aInLim, aInvState, aInvMode, aOutV}) lv_label_set_text(o, "-");
     return;
   }
   if (l.acConnected) lv_label_set_text_fmt(aInState, "#%s Connected#", hx(C_GOOD));
@@ -488,12 +498,13 @@ void updateAc(const Live& l, bool) {
   num(aInA, l.acConnected ? l.acInA : NAN, "%.1f A");
   num(aInHz, l.acConnected ? l.acInHz : NAN, "%.1f Hz");
   num(aInLim, l.acInLimit, "%.1f A");
-  lv_label_set_text(aInvName, l.invName[0] ? l.invName : "Inverter/charger");
+  lv_label_set_text(aInvProduct, l.invName);
   lv_label_set_text(aInvState, l.sysState >= 0 ? stateName(l.sysState) : "-");
   static const char* const MODES[] = {"-", "Charger only", "Inverter only", "On", "Off"};
   lv_label_set_text(aInvMode, l.invMode >= 1 && l.invMode <= 4 ? MODES[l.invMode] : "-");
-  num(aOutV, l.acOutV, "%.0f V");
-  num(aOutHz, l.acOutHz, "%.1f Hz");
+  if (std::isnan(l.acOutV)) lv_label_set_text(aOutV, "-");
+  else if (std::isnan(l.acOutHz)) lv_label_set_text_fmt(aOutV, "%.0f V", l.acOutV);
+  else lv_label_set_text_fmt(aOutV, "%.0f V  %.1f Hz", l.acOutV, l.acOutHz);
 }
 
 // ============================================================================
@@ -659,7 +670,7 @@ void buildToday(lv_obj_t* page) {
 void updateToday(const Live& l, bool) {
   const Settings s = net::settings();
   const DayRecord d = data::today();
-  lv_label_set_text_fmt(tAcInCap, "From %s", acInName(l, s));
+  lv_label_set_text_fmt(tAcInCap, "From %s", acInLower(l, s));
   if (!d.date) {
     for (lv_obj_t* o : {tSolar, tAcIn, tAcLoad, tDcLoad}) lv_label_set_text(o, DASH);
     for (lv_obj_t* o : {tChg, tDis}) lv_label_set_text(o, "-");
@@ -710,7 +721,7 @@ void buildHistory(lv_obj_t* page) {
   lv_chart_set_point_count(hLine.chart, H_POINTS);
   lv_chart_set_axis_tick(hLine.chart, LV_CHART_AXIS_SECONDARY_Y, 0, 0, 3, 1, true, 50);
   lv_chart_set_range(hLine.chart, LV_CHART_AXIS_SECONDARY_Y, 0, 100);
-  lv_obj_set_style_pad_right(hLine.chart, 56, 0);
+  lv_obj_set_width(hLine.chart, W - 56 - 90 - 56);
   hlSolar = lv_chart_add_series(hLine.chart, C_SOLAR, LV_CHART_AXIS_PRIMARY_Y);
   hlLoad = lv_chart_add_series(hLine.chart, C_LOAD, LV_CHART_AXIS_PRIMARY_Y);
   hlAcIn = lv_chart_add_series(hLine.chart, C_ACIN, LV_CHART_AXIS_PRIMARY_Y);
@@ -733,6 +744,7 @@ void updateHistory(const Live& l, bool full) {
   hRange.changed = false;
   const Settings s = net::settings();
   const char* acName = acInName(l, s);
+  const char* acLower = acInLower(l, s);
   const int n = hRange.value;
   const bool day = n == 1;
   lv_obj_add_flag(day ? hBars.chart : hLine.chart, LV_OBJ_FLAG_HIDDEN);
@@ -833,7 +845,7 @@ void updateHistory(const Live& l, bool full) {
   placeXLabels(hBars, n, texts);
   lv_label_set_text_fmt(hLegend,
                         "#%s " LV_SYMBOL_STOP "# Solar #%s %.1f kWh#     #%s " LV_SYMBOL_STOP "# Loads #%s %.1f kWh#     #%s " LV_SYMBOL_STOP "# From %s #%s %.1f kWh#",
-                        hx(C_SOLAR), hx(C_INK), solar, hx(C_LOAD), hx(C_INK), used, hx(C_ACIN), acName, hx(C_INK), acIn);
+                        hx(C_SOLAR), hx(C_INK), solar, hx(C_LOAD), hx(C_INK), used, hx(C_ACIN), acLower, hx(C_INK), acIn);
 }
 
 void setRanges(int history) {

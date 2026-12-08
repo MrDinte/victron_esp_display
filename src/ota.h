@@ -41,7 +41,7 @@ bool uploadWrite(const void* data, size_t len, std::string& err);
 bool uploadEnd(std::string& err);  // on success the caller restarts the board
 void uploadAbort();
 
-/** Default place to look for updates (the GridCheck firmware repo's GitHub Pages site). */
+/** Default place to look for updates (this repo's GitHub Pages site). */
 extern const char* const DEFAULT_URL;
 
 }  // namespace ota

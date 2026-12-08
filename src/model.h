@@ -71,6 +71,7 @@ struct Live {
 
   // ---- inverter/charger and AC input
   int acSource = SRC_NONE;   // AcSource
+  int acInType = SRC_NONE;   // what AC input 1 is wired to (GX setting): grid, generator or shore
   bool acConnected = false;  // AC input present
   float acInV = NAN, acInHz = NAN, acInA = NAN;
   float acInLimit = NAN;     // input current limit, A
