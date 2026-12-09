@@ -13,9 +13,10 @@ SIM_AP=1 ./build/render_round setup now out/round-setup.raw
 SIM_HOTSPOT=1 ./build/render_round day settings out/round-hotspot.raw
 for n in 1 2 4; do SIM_TEMPS=$n ./build/render_round day sensors out/round-sensors-$n.raw; done
 SIM_NOSWITCH=1 ./build/render_round day controls out/round-controls-none.raw
-# Batteries: scrolled down to the first pack's card and its cells, light, none, 1 and 4 packs, a BMS alarm
-SIM_SCROLL=262 ./build/render_round day batteries out/round-batteries-card.raw
-SIM_SCROLL=560 ./build/render_round day batteries out/round-batteries-cells.raw
+# Batteries: each pack's own page (tap a battery), light, none, 1 and 4 packs, a BMS alarm
+SIM_PACK=1 ./build/render_round day batteries out/round-batteries-card.raw
+SIM_PACK=2 ./build/render_round day batteries out/round-batteries-cells.raw
+SIM_PACK=4 SIM_PACKS=4 SIM_PACKALARM=2 ./build/render_round night batteries out/round-batteries-alarm.raw
 SIM_LIGHT=1 ./build/render_round day batteries out/round-batteries-light.raw
 SIM_NOPACKS=1 ./build/render_round day batteries out/round-batteries-none.raw
 SIM_PACKS=1 ./build/render_round day batteries out/round-batteries-1.raw

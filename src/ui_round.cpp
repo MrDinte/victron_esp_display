@@ -52,21 +52,24 @@ static lv_obj_t *eBox[MAX_TEMPS], *eTArc[MAX_TEMPS], *eHArc[MAX_TEMPS], *eName[M
 static int eLayout = -1;
 // Battery
 static lv_obj_t *bBody, *bCap, *bFill, *bPct, *bState, *bEta, *bVA;
-// Batteries: each pack with its own BMS. The page scrolls by touch (the knob still turns pages):
-// first an overview of the packs side by side, then a card per pack with all its BMS data.
-static lv_obj_t *pScroll, *pTop, *pTitle, *pEmpty, *pEmptySub, *pShare, *pHint;
+// Batteries: each pack with its own BMS. An overview of the packs side by side (no scrolling);
+// a tap on one opens its own page with all its BMS data and cells.
+static lv_obj_t *pTop, *pTitle, *pEmpty, *pEmptySub, *pShare, *pHint;
 static lv_obj_t *pCol[MAX_PACKS], *pName[MAX_PACKS], *pCap[MAX_PACKS], *pBody[MAX_PACKS], *pFill[MAX_PACKS], *pSoc[MAX_PACKS],
     *pV[MAX_PACKS], *pA[MAX_PACKS];
-// a pack's card: short lines so it fits the round screen in one go (owner, 2026-12-09: "shrink the
-// battery part where cells are so its on one screen without scrolling down"); scrolling snaps to it
+// A pack's own page (owner, 2026-12-09: "make each battery icon clickable and then it opens new page not
+// able to be scrolled from ... subpage that has cell health"): a tap on a battery in the overview opens it
+// over everything; Back, Home or a knob turn closes it. Not one of the pages the knob turns through.
 static lv_obj_t *pCard[MAX_PACKS], *pCardName[MAX_PACKS], *pCardSoc[MAX_PACKS], *pCardFill[MAX_PACKS], *pPower[MAX_PACKS],
     *pAh[MAX_PACKS], *pSpread[MAX_PACKS], *pTemps[MAX_PACKS], *pLife[MAX_PACKS], *pStatus[MAX_PACKS];
 static lv_obj_t *pCell[MAX_PACKS][MAX_CELLS], *pCellFill[MAX_PACKS][MAX_CELLS], *pCellV[MAX_PACKS][MAX_CELLS], *pCellTag[MAX_PACKS][MAX_CELLS];
 static constexpr int PK_CELL_H = 34;  // a cell's upright bar
+static lv_obj_t* pDetail = nullptr;  // the open pack's page
+static int pOpen = -1;                 // which pack it shows, -1 = closed
 static int pLayout = -1;
 static constexpr int PK_TOP_H = 300;  // the overview: what shows before scrolling
 #ifdef GC_SIM
-static int simScrollY = -1;
+static int simOpenPack = -1;
 #endif
 // Solar
 static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sInfo;
@@ -96,7 +99,9 @@ static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
 static void syncHome();
+static void openPack(int i);
 static void goPage(int p) {
+  openPack(-1);
   page = p;
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
   syncHome();
@@ -310,8 +315,13 @@ static void roundBattery(lv_obj_t* t) {
 }
 
 // ---- Batteries: each pack with its own BMS (WattCycle through the battery bridge) ----------
-/** Scroll the Batteries page to a design y (0 = the overview). */
-static void packsScrollTo(int y, lv_anim_enable_t anim) { (lv_obj_scroll_to_y)(pScroll, px(y), anim); }
+/** Open pack i's own page (or close it with -1). */
+static void openPack(int i) {
+  pOpen = i;
+  if (!pDetail) return;
+  show(pDetail, i >= 0);
+  for (int k = 0; k < MAX_PACKS; k++) show(pCard[k], k == i);
+}
 
 /** A thin bar with a fill child (width set in %). */
 static lv_obj_t* packBar(lv_obj_t* parent, int w, int h, lv_obj_t** fill) {
@@ -330,23 +340,19 @@ static lv_obj_t* packBar(lv_obj_t* parent, int w, int h, lv_obj_t** fill) {
 }
 
 static void roundPacks(lv_obj_t* t) {
-  pScroll = plain(t);
-  lv_obj_add_flag(pScroll, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(pScroll, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(pScroll, LV_SCROLLBAR_MODE_OFF);
-  lv_obj_set_size(pScroll, S, 306);  // stops above the page dots
-  lv_obj_set_flex_flow(pScroll, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(pScroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(pScroll, 12, 0);
-  lv_obj_set_style_pad_bottom(pScroll, 30, 0);
-  lv_obj_set_scroll_snap_y(pScroll, LV_SCROLL_SNAP_CENTER);  // a swipe stops with a whole card in view
-
-  // overview: the packs side by side, each an upright battery filling with its charge
-  pTop = plain(pScroll);
+  // overview: the packs side by side, each an upright battery filling with its charge; tap one for its page
+  pTop = plain(t);
   lv_obj_set_size(pTop, S, PK_TOP_H);
   pTitle = centred(pTop, &lv_font_montserrat_20, C_INK, 22, "Batteries");
   for (int i = 0; i < MAX_PACKS; i++) {
     lv_obj_t* c = pCol[i] = plain(pTop);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(c, 6);
+    lv_obj_set_style_radius(c, 12, 0);
+    lv_obj_set_style_bg_color(c, C_TILE, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(c, [](lv_event_t* e) { openPack((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED,
+                        (void*)(intptr_t)i);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     pName[i] = label(c, &lv_font_montserrat_16, C_MUTED, "");
@@ -378,19 +384,38 @@ static void roundPacks(lv_obj_t* t) {
   lv_obj_set_size(pShare, 300, LV_SIZE_CONTENT);
   lv_label_set_long_mode(pShare, LV_LABEL_LONG_DOT);
   lv_obj_align(pShare, LV_ALIGN_TOP_MID, 0, 252);
-  // a tap on the hint scrolls to the first pack's card
   pHint = centred(pTop, &lv_font_montserrat_14, C_MUTED, 280);
-  lv_obj_add_flag(pHint, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_ext_click_area(pHint, 10);
-  lv_obj_add_event_cb(pHint, [](lv_event_t*) { packsScrollTo(PK_TOP_H - 38, LV_ANIM_ON); }, LV_EVENT_CLICKED, nullptr);
   pEmpty = centred(pTop, &lv_font_montserrat_18, C_INK, 104, "No batteries with their\nown BMS yet.");
   pEmptySub = centred(pTop, &lv_font_montserrat_16, C_MUTED, 162,
                       "WattCycle batteries show here once the VicTouch battery bridge is sending them to the GX device.");
   lv_obj_set_width(pEmptySub, 270);
 
-  // then a card per pack with everything its BMS says, short enough to show whole
+  pLayout = -1;
+}
+
+/** Each pack's own page: built on the screen over the pages, after them (the Home button goes over it). */
+static void buildPackDetail(lv_obj_t* scr) {
+  pDetail = plain(scr);
+  lv_obj_set_size(pDetail, S, S);
+  lv_obj_set_style_radius(pDetail, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(pDetail, C_BG, 0);
+  lv_obj_set_style_bg_opa(pDetail, LV_OPA_COVER, 0);
+  lv_obj_add_flag(pDetail, LV_OBJ_FLAG_CLICKABLE);  // taps and swipes stop here: the pages below don't move
+  // Back to the overview
+  lv_obj_t* back = lv_btn_create(pDetail);
+  lv_obj_set_size(back, 110, 34);
+  lv_obj_align(back, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_set_style_radius(back, 17, 0);
+  lv_obj_set_style_bg_color(back, C_TILE, 0);
+  lv_obj_set_style_bg_color(back, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(back, 0, 0);
+  lv_obj_set_style_pad_all(back, 0, 0);
+  lv_obj_set_ext_click_area(back, 8);
+  lv_obj_center(label(back, &lv_font_montserrat_16, C_INK, LV_SYMBOL_LEFT "  Back"));
+  lv_obj_add_event_cb(back, [](lv_event_t*) { openPack(-1); }, LV_EVENT_CLICKED, nullptr);
+
   for (int i = 0; i < MAX_PACKS; i++) {
-    lv_obj_t* k = pCard[i] = plain(pScroll);
+    lv_obj_t* k = pCard[i] = plain(pDetail);
     lv_obj_set_size(k, 252, LV_SIZE_CONTENT);  // clear of the Home button
     lv_obj_set_style_radius(k, 20, 0);
     lv_obj_set_style_bg_color(k, C_TILE, 0);
@@ -400,6 +425,7 @@ static void roundPacks(lv_obj_t* t) {
     lv_obj_set_flex_flow(k, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(k, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(k, 2, 0);
+    lv_obj_align(k, LV_ALIGN_CENTER, 0, 4);
     // name and charge, with a bar
     lv_obj_t* h = plain(k);
     lv_obj_set_size(h, 236, 28);
@@ -458,7 +484,7 @@ static void roundPacks(lv_obj_t* t) {
     lv_label_set_long_mode(pStatus[i], LV_LABEL_LONG_DOT);
     lv_obj_set_style_pad_top(pStatus[i], 4, 0);
   }
-  pLayout = -1;
+  openPack(-1);
 }
 
 /** Size and place the overview's batteries for n packs (0 = the empty message). */
@@ -476,7 +502,6 @@ static void layoutPacks(int n) {
   const L& lay = LAYOUT[n];
   for (int i = 0; i < MAX_PACKS; i++) {
     show(pCol[i], i < n);
-    show(pCard[i], i < n);
     if (i >= n) continue;
     lv_obj_set_size(pCol[i], lay.colW, LV_SIZE_CONTENT);
     lv_obj_set_pos(pCol[i], lay.cx[i] - lay.colW / 2, 52);
@@ -491,8 +516,8 @@ static void layoutPacks(int n) {
   show(pEmpty, n == 0);
   show(pEmptySub, n == 0);
   show(pHint, n > 0);
-  lv_label_set_text(pHint, n == 1 ? "Scroll for the BMS details  " LV_SYMBOL_DOWN : "Scroll for each battery  " LV_SYMBOL_DOWN);
-  packsScrollTo(0, LV_ANIM_OFF);
+  lv_label_set_text(pHint, n == 1 ? "Tap the battery for its cells" : "Tap a battery for its cells");
+  if (pOpen >= n) openPack(-1);
 }
 
 static void roundSolar(lv_obj_t* t) {
@@ -1478,7 +1503,8 @@ void create() {
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
   }
-  // Home, above the pages (the Wi-Fi overlays built next cover it)
+  buildPackDetail(scr);  // a pack's own page, over the pages
+  // Home, above the pages and a pack's page (the Wi-Fi overlays built next cover it)
   homeBtn = lv_btn_create(scr);
   lv_obj_set_size(homeBtn, 32, 32);
   lv_obj_align(homeBtn, LV_ALIGN_LEFT_MID, 20, 0);  // left edge, inside the edge ring, clear of the page content
@@ -1505,6 +1531,7 @@ void rebuild() {
 }
 
 void showPage(int p) {
+  openPack(-1);
   page = (p % PAGES + PAGES) % PAGES;
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_OFF);
   syncHome();
@@ -1523,6 +1550,10 @@ void knob(int clicks) {
   if (clicks == 0 || wifiView == WV_JOIN) return;
   if (lv_tick_elaps(lastKnobMs) < KNOB_GAP_MS) return;
   lastKnobMs = lv_tick_get();
+  if (pOpen >= 0) {  // a pack's page is open: the turn takes you back to Batteries
+    openPack(-1);
+    return;
+  }
   const int step = clicks > 0 ? 1 : -1;
   if (wifiView == WV_PASS || wifiView == WV_NAME) {  // ...or flips the keyboard page
     setKeyPage(((keyPage + step) % 4 + 4) % 4);
@@ -1974,13 +2005,9 @@ void update() {
   updateNow(l, s, ok, low);
   updateBatteryPage(l, haveSoc, low);
   updatePacksPage(l, s, ok);
-  // the Batteries page starts at its overview each time it comes round
-  if (page != P_PACKS && lv_obj_get_scroll_y(pScroll) != 0) packsScrollTo(0, LV_ANIM_OFF);
+  if (pOpen >= 0 && page != P_PACKS) openPack(-1);  // a pack's page only stays open over Batteries
 #ifdef GC_SIM
-  if (simScrollY >= 0) {
-    lv_obj_update_layout(pScroll);
-    packsScrollTo(simScrollY, LV_ANIM_OFF);
-  }
+  if (simOpenPack >= 0 && simOpenPack < l.nPacks) openPack(simOpenPack);
 #endif
   updateSolarPage(l, ok);
   updateAcPage(l, s, ok);
@@ -1996,6 +2023,6 @@ void update() {
 }  // namespace ui
 
 #ifdef GC_SIM
-/** SIM_SCROLL: the Batteries page scrolled down this far (design pixels). */
-void simScrollPacks(int y) { ui::simScrollY = y; }
+/** SIM_PACK=<n>: pack n's own page open (1 = the first). */
+void simOpenPack(int n) { ui::simOpenPack = n - 1; }
 #endif

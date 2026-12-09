@@ -82,11 +82,11 @@ the inverter/charger, loads, tanks and temperatures.
     **Batteries** page after Battery (owner: "a screen that shows the battery data and how full they are ... all bms data",
     "each battery on a page or scroll down"): how full each is, sharing verdict (`ui::packSharing()`: uneven when a pack
     carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then each battery with cells, balancing,
-    temperatures, cycles, health, BMS status. 0.6.1 (owner: "shrink the battery part were cells are so its on one screen
-    without scrolling down"): 7"/4.3" show the packs as cards side by side (two fit with no scrolling; 3-4 make a second
-    row), cells as a short row of bars; knob/4" cards are about 260 px (one line V A W, a row of upright cell bars) and the
-    scroll snaps so each card stops whole in view. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
-    `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>`.
+    temperatures, cycles, health, BMS status. 7"/4.3": one page that scrolls down (owner, 2026-12-09: "i like the first
+    design ... for the larger screen im happy to scroll"). Knob/4" (0.6.1): the overview doesn't scroll; tap a battery to
+    open its own page (`buildPackDetail()`, an overlay over the pages, not one the knob turns through) with V/A/W, a row of
+    upright cell bars, temperatures, cycles, health, BMS status. Back, Home or a knob turn/side arrow closes it. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
+    `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>` (7"/4.3"), `SIM_PACK=<n>` (knob/4": pack n's page open).
   - **Not tested on hardware yet.** Unknowns: the batteries' firmware head byte, whether warning-register bits mean what
     PROTOCOL.md says, the Venus OS battery-monitor choice.
 
