@@ -1,7 +1,8 @@
 // The round 360x360 layout for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8.
 // Pages: Now (Venus OS "Brief"-style gauges), Controls (relays, switches, screen shortcuts),
-// Battery, Solar, AC input (shore / grid / generator), Tanks, Sensors (temperature and
-// humidity, Bluetooth ones too), Today, Settings, This screen and Connection. Turn the knob
+// Battery, Batteries (each pack with its own BMS: WattCycle through the battery bridge),
+// Solar, AC input (shore / grid / generator), Tanks, Sensors (temperature and humidity,
+// Bluetooth ones too), Today, Settings, This screen and Connection. Turn the knob
 // (or swipe) to change page; the edge ring shows the battery charge on the Battery page and
 // solar against yesterday on the Solar page.
 // The 4" ES3C40P (GC_40, 480x320) shows these same pages scaled by 8/9 into a 320x320 square
@@ -25,7 +26,7 @@ namespace ui {
 
 static constexpr int S = 360;  // the pages' size in design pixels (the knob's screen; 320 real on the 4")
 static constexpr int C = S / 2;            // centre
-enum { P_NOW, P_CTRL, P_BATT, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
+enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
 
 static const char* DASH = "-";                 // built-in fonts
 static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* fonts
@@ -51,6 +52,20 @@ static lv_obj_t *eBox[MAX_TEMPS], *eTArc[MAX_TEMPS], *eHArc[MAX_TEMPS], *eName[M
 static int eLayout = -1;
 // Battery
 static lv_obj_t *bBody, *bCap, *bFill, *bPct, *bState, *bEta, *bVA;
+// Batteries: each pack with its own BMS. The page scrolls by touch (the knob still turns pages):
+// first an overview of the packs side by side, then a card per pack with all its BMS data.
+static lv_obj_t *pScroll, *pTop, *pTitle, *pEmpty, *pEmptySub, *pShare, *pHint;
+static lv_obj_t *pCol[MAX_PACKS], *pName[MAX_PACKS], *pCap[MAX_PACKS], *pBody[MAX_PACKS], *pFill[MAX_PACKS], *pSoc[MAX_PACKS],
+    *pV[MAX_PACKS], *pA[MAX_PACKS];
+enum { PK_VOLT, PK_AMPS, PK_POWER, PK_AH, PK_TTG, PK_MOS, PK_CELLT, PK_CYCLES, PK_SOH, PK_ROWS };
+static lv_obj_t *pCard[MAX_PACKS], *pCardName[MAX_PACKS], *pCardSoc[MAX_PACKS], *pCardFill[MAX_PACKS], *pRow[MAX_PACKS][PK_ROWS],
+    *pSpread[MAX_PACKS], *pBal[MAX_PACKS], *pStatus[MAX_PACKS];
+static lv_obj_t *pCell[MAX_PACKS][MAX_CELLS], *pCellFill[MAX_PACKS][MAX_CELLS], *pCellV[MAX_PACKS][MAX_CELLS], *pCellTag[MAX_PACKS][MAX_CELLS];
+static int pLayout = -1;
+static constexpr int PK_TOP_H = 300;  // the overview: what shows before scrolling
+#ifdef GC_SIM
+static int simScrollY = -1;
+#endif
 // Solar
 static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sInfo;
 // AC input
@@ -288,6 +303,187 @@ static void roundBattery(lv_obj_t* t) {
   bState = centred(t, &lv_font_montserrat_20, C_BATT, 194);
   bEta = centred(t, &lv_font_montserrat_16, C_MUTED, 224);
   bVA = centred(t, &lv_font_montserrat_16, C_MUTED, 248);
+}
+
+// ---- Batteries: each pack with its own BMS (WattCycle through the battery bridge) ----------
+/** Scroll the Batteries page to a design y (0 = the overview). */
+static void packsScrollTo(int y, lv_anim_enable_t anim) { (lv_obj_scroll_to_y)(pScroll, px(y), anim); }
+
+/** A thin bar with a fill child (width set in %). */
+static lv_obj_t* packBar(lv_obj_t* parent, int w, int h, lv_obj_t** fill) {
+  lv_obj_t* bar = plain(parent);
+  lv_obj_set_size(bar, w, h);
+  lv_obj_set_style_radius(bar, h / 2, 0);
+  lv_obj_set_style_clip_corner(bar, true, 0);
+  lv_obj_set_style_bg_color(bar, C_FAINT, 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  *fill = plain(bar);
+  lv_obj_set_size(*fill, 0, LV_PCT(100));
+  lv_obj_set_style_radius(*fill, h / 2, 0);
+  lv_obj_set_style_bg_color(*fill, C_BATT, 0);
+  lv_obj_set_style_bg_opa(*fill, LV_OPA_COVER, 0);
+  return bar;
+}
+
+/** "Voltage ........ 13.38 V" inside a pack's card (236 wide). */
+static lv_obj_t* packRow(lv_obj_t* card, const char* name, int h = 28) {
+  lv_obj_t* r = plain(card);
+  lv_obj_set_size(r, 236, h);
+  lv_obj_t* k = label(r, &lv_font_montserrat_16, C_MUTED, name);
+  lv_obj_align(k, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* v = label(r, &lv_font_montserrat_18, C_INK, DASH);
+  lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+  return v;
+}
+
+static void roundPacks(lv_obj_t* t) {
+  pScroll = plain(t);
+  lv_obj_add_flag(pScroll, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(pScroll, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(pScroll, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_size(pScroll, S, 306);  // stops above the page dots
+  lv_obj_set_flex_flow(pScroll, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(pScroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(pScroll, 12, 0);
+  lv_obj_set_style_pad_bottom(pScroll, 30, 0);
+
+  // overview: the packs side by side, each an upright battery filling with its charge
+  pTop = plain(pScroll);
+  lv_obj_set_size(pTop, S, PK_TOP_H);
+  pTitle = centred(pTop, &lv_font_montserrat_20, C_INK, 22, "Batteries");
+  for (int i = 0; i < MAX_PACKS; i++) {
+    lv_obj_t* c = pCol[i] = plain(pTop);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    pName[i] = label(c, &lv_font_montserrat_16, C_MUTED, "");
+    lv_obj_set_style_text_align(pName[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(pName[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_pad_bottom(pName[i], 6, 0);
+    pCap[i] = plain(c);
+    lv_obj_set_style_radius(pCap[i], 3, 0);
+    lv_obj_set_style_bg_color(pCap[i], C_FAINT, 0);
+    lv_obj_set_style_bg_opa(pCap[i], LV_OPA_COVER, 0);
+    pBody[i] = plain(c);
+    lv_obj_set_style_radius(pBody[i], 10, 0);
+    lv_obj_set_style_border_color(pBody[i], C_FAINT, 0);
+    lv_obj_set_style_border_width(pBody[i], 4, 0);
+    lv_obj_set_style_pad_all(pBody[i], 3, 0);
+    pFill[i] = plain(pBody[i]);
+    lv_obj_set_size(pFill[i], LV_PCT(100), 0);
+    lv_obj_align(pFill[i], LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_radius(pFill[i], 5, 0);
+    lv_obj_set_style_bg_color(pFill[i], C_BATT, 0);
+    lv_obj_set_style_bg_opa(pFill[i], LV_OPA_COVER, 0);
+    pSoc[i] = label(c, &lv_font_montserrat_28, C_BATT, DASH);
+    lv_obj_set_style_pad_top(pSoc[i], 4, 0);
+    pV[i] = label(c, &lv_font_montserrat_16, C_INK, "");
+    pA[i] = label(c, &lv_font_montserrat_14, C_MUTED, "");
+  }
+  // do the packs share the work evenly?
+  pShare = centred(pTop, &lv_font_montserrat_16, C_GOOD, 252);
+  lv_obj_set_size(pShare, 300, LV_SIZE_CONTENT);
+  lv_label_set_long_mode(pShare, LV_LABEL_LONG_DOT);
+  lv_obj_align(pShare, LV_ALIGN_TOP_MID, 0, 252);
+  // a tap on the hint scrolls to the first pack's card
+  pHint = centred(pTop, &lv_font_montserrat_14, C_MUTED, 280);
+  lv_obj_add_flag(pHint, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(pHint, 10);
+  lv_obj_add_event_cb(pHint, [](lv_event_t*) { packsScrollTo(PK_TOP_H - 38, LV_ANIM_ON); }, LV_EVENT_CLICKED, nullptr);
+  pEmpty = centred(pTop, &lv_font_montserrat_18, C_INK, 104, "No batteries with their\nown BMS yet.");
+  pEmptySub = centred(pTop, &lv_font_montserrat_16, C_MUTED, 162,
+                      "WattCycle batteries show here once the VicTouch battery bridge is sending them to the GX device.");
+  lv_obj_set_width(pEmptySub, 270);
+
+  // then a card per pack with everything its BMS says
+  static const char* const ROWS[PK_ROWS] = {"Voltage", "Current", "Power", "Remaining", "Time to go", "BMS temp", "Cell temp", "Cycles", "Health"};
+  for (int i = 0; i < MAX_PACKS; i++) {
+    lv_obj_t* k = pCard[i] = plain(pScroll);
+    lv_obj_set_size(k, 264, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(k, 20, 0);
+    lv_obj_set_style_bg_color(k, C_TILE, 0);
+    lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(k, 14, 0);
+    lv_obj_set_style_pad_ver(k, 12, 0);
+    lv_obj_set_flex_flow(k, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(k, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(k, 0, 0);
+    // name and charge, with a bar
+    lv_obj_t* h = plain(k);
+    lv_obj_set_size(h, 236, 30);
+    pCardName[i] = label(h, &lv_font_montserrat_20, C_INK, "");
+    lv_obj_set_width(pCardName[i], 166);
+    lv_label_set_long_mode(pCardName[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(pCardName[i], LV_ALIGN_LEFT_MID, 0, 0);
+    pCardSoc[i] = label(h, &lv_font_montserrat_20, C_BATT, DASH);
+    lv_obj_align(pCardSoc[i], LV_ALIGN_RIGHT_MID, 0, 0);
+    packBar(k, 236, 8, &pCardFill[i]);
+    lv_obj_set_size(plain(k), 1, 4);  // a gap
+    for (int r = 0; r < PK_TTG + 1; r++) pRow[i][r] = packRow(k, ROWS[r]);
+    // cells: a bar each (the lowest cell short, the highest full), volts, lowest / highest marked
+    pSpread[i] = packRow(k, "Cells", 34);
+    lv_obj_set_style_text_color(lv_obj_get_child(lv_obj_get_parent(pSpread[i]), 0), C_INK, 0);
+    lv_obj_set_style_text_font(pSpread[i], &lv_font_montserrat_16, 0);
+    for (int c = 0; c < MAX_CELLS; c++) {
+      lv_obj_t* r = pCell[i][c] = plain(k);
+      lv_obj_set_size(r, 236, 24);
+      lv_obj_t* n = label(r, &lv_font_montserrat_14, C_MUTED, "");
+      lv_label_set_text_fmt(n, "%d", c + 1);
+      lv_obj_align(n, LV_ALIGN_LEFT_MID, 0, 0);
+      lv_obj_align(packBar(r, 100, 10, &pCellFill[i][c]), LV_ALIGN_LEFT_MID, 20, 0);
+      pCellV[i][c] = label(r, &lv_font_montserrat_16, C_INK, DASH);
+      lv_obj_align(pCellV[i][c], LV_ALIGN_RIGHT_MID, -42, 0);
+      pCellTag[i][c] = label(r, &lv_font_montserrat_14, C_MUTED, "");
+      lv_obj_set_width(pCellTag[i][c], 38);
+      lv_obj_set_style_text_align(pCellTag[i][c], LV_TEXT_ALIGN_RIGHT, 0);
+      lv_obj_align(pCellTag[i][c], LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    pBal[i] = label(k, &lv_font_montserrat_14, C_DC, "");
+    lv_obj_set_width(pBal[i], 236);
+    lv_obj_set_style_pad_top(pBal[i], 2, 0);
+    // temperatures, cycles, health
+    lv_obj_set_size(plain(k), 1, 6);  // a gap
+    for (int r = PK_MOS; r < PK_ROWS; r++) pRow[i][r] = packRow(k, ROWS[r]);
+    // what the BMS says: its worst warning, or all clear
+    pStatus[i] = label(k, &lv_font_montserrat_16, C_GOOD, "");
+    lv_obj_set_width(pStatus[i], 236);
+    lv_obj_set_style_text_align(pStatus[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(pStatus[i], 8, 0);
+  }
+  pLayout = -1;
+}
+
+/** Size and place the overview's batteries for n packs (0 = the empty message). */
+static void layoutPacks(int n) {
+  if (n == pLayout) return;
+  pLayout = n;
+  struct L { int cx[MAX_PACKS]; int colW, bw, bh; const lv_font_t *socF, *nameF; };
+  static const L LAYOUT[MAX_PACKS + 1] = {
+      {{}, 0, 0, 0, nullptr, nullptr},
+      {{C}, 160, 72, 96, &lv_font_montserrat_28, &lv_font_montserrat_16},
+      {{C - 66, C + 66}, 128, 64, 92, &lv_font_montserrat_28, &lv_font_montserrat_16},
+      {{C - 90, C, C + 90}, 88, 54, 86, &lv_font_montserrat_24, &lv_font_montserrat_14},
+      {{C - 114, C - 38, C + 38, C + 114}, 74, 46, 80, &lv_font_montserrat_22, &lv_font_montserrat_14},
+  };
+  const L& lay = LAYOUT[n];
+  for (int i = 0; i < MAX_PACKS; i++) {
+    show(pCol[i], i < n);
+    show(pCard[i], i < n);
+    if (i >= n) continue;
+    lv_obj_set_size(pCol[i], lay.colW, LV_SIZE_CONTENT);
+    lv_obj_set_pos(pCol[i], lay.cx[i] - lay.colW / 2, 52);
+    lv_obj_set_style_text_font(pName[i], lay.nameF, 0);
+    lv_obj_set_width(pName[i], lay.colW);
+    (lv_obj_set_height)(pName[i], lay.nameF->line_height + px(6));  // one line (and its gap): dots when too long
+    lv_obj_set_size(pCap[i], lay.bw * 2 / 5, 7);
+    lv_obj_set_size(pBody[i], lay.bw, lay.bh);
+    lv_obj_set_style_text_font(pSoc[i], lay.socF, 0);
+    lv_obj_set_style_text_font(pV[i], n <= 2 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
+  }
+  show(pEmpty, n == 0);
+  show(pEmptySub, n == 0);
+  show(pHint, n > 0);
+  lv_label_set_text(pHint, n == 1 ? "Scroll for the BMS details  " LV_SYMBOL_DOWN : "Scroll for each battery  " LV_SYMBOL_DOWN);
+  packsScrollTo(0, LV_ANIM_OFF);
 }
 
 static void roundSolar(lv_obj_t* t) {
@@ -1233,6 +1429,7 @@ void create() {
   roundNow(t[P_NOW]);
   roundControls(t[P_CTRL]);
   roundBattery(t[P_BATT]);
+  roundPacks(t[P_PACKS]);
   roundSolar(t[P_SOLAR]);
   roundAc(t[P_AC]);
   roundTanks(t[P_TANKS]);
@@ -1421,6 +1618,125 @@ static void updateBatteryPage(const Live& l, bool haveSoc, bool low) {
   else lv_label_set_text(bVA, "");
 }
 
+static void updatePacksPage(const Live& l, const Settings& s, bool ok) {
+  const int n = ok ? std::min(l.nPacks, MAX_PACKS) : 0;
+  layoutPacks(n);
+  if (n == 0) {
+    lv_label_set_text(pEmpty, ok ? "No batteries with their\nown BMS yet." : "No reading from\nthe GX device right now.");
+    show(pEmptySub, ok);
+    show(pShare, false);
+    return;
+  }
+  char b[32], b2[24];
+  for (int i = 0; i < n; i++) {
+    const Pack& p = l.packs[i];
+    const bool haveSoc = !std::isnan(p.soc);
+    const int soc = haveSoc ? (int)lroundf(constrain(p.soc, 0.0f, 100.0f)) : 0;
+    const bool low = haveSoc && p.soc <= s.lowSoc;
+    const lv_color_t socC = low ? C_WARN : C_BATT;
+    const bool charging = p.a > 0.3f;
+    // overview
+    if (n <= 2) lv_label_set_text(pName[i], p.name[0] ? p.name : "Battery");
+    else lv_label_set_text_fmt(pName[i], "%d", i + 1);
+    lv_obj_set_height(pFill[i], soc <= 0 ? 0 : LV_PCT(LV_MAX(4, soc)));
+    lv_obj_set_style_bg_color(pFill[i], socC, 0);
+    lv_obj_set_style_border_color(pBody[i], p.alarmLevel >= 2 ? C_BAD : p.alarmLevel == 1 ? C_WARN : C_FAINT, 0);
+    if (haveSoc) lv_label_set_text_fmt(pSoc[i], "%d%%", soc);
+    else lv_label_set_text(pSoc[i], DASH);
+    lv_obj_set_style_text_color(pSoc[i], socC, 0);
+    if (std::isnan(p.v)) lv_label_set_text(pV[i], DASH);
+    else lv_label_set_text_fmt(pV[i], "%.2f V", p.v);
+    if (std::isnan(p.a)) lv_label_set_text(pA[i], "");
+    else lv_label_set_text_fmt(pA[i], "%+.1f A", p.a);
+    lv_obj_set_style_text_color(pA[i], charging ? C_GOOD : C_MUTED, 0);
+
+    // the card
+    if (n <= 2) lv_label_set_text(pCardName[i], p.name[0] ? p.name : "Battery");
+    else lv_label_set_text_fmt(pCardName[i], "%d. %s", i + 1, p.name[0] ? p.name : "Battery");
+    lv_label_set_text(pCardSoc[i], lv_label_get_text(pSoc[i]));
+    lv_obj_set_style_text_color(pCardSoc[i], socC, 0);
+    lv_obj_set_width(pCardFill[i], LV_PCT(soc));
+    lv_obj_set_style_bg_color(pCardFill[i], socC, 0);
+    lv_label_set_text(pRow[i][PK_VOLT], lv_label_get_text(pV[i]));
+    if (std::isnan(p.a)) lv_label_set_text(pRow[i][PK_AMPS], DASH);
+    else lv_label_set_text_fmt(pRow[i][PK_AMPS], "%+.1f A", p.a);
+    lv_obj_set_style_text_color(pRow[i][PK_AMPS], charging ? C_GOOD : C_INK, 0);
+    lv_label_set_text(pRow[i][PK_POWER], std::isnan(p.v) || std::isnan(p.a) ? DASH : power(b, sizeof b, p.v * p.a / 1000));
+    if (!std::isnan(p.remainAh) && !std::isnan(p.fullAh)) lv_label_set_text_fmt(pRow[i][PK_AH], "%.0f of %.0f Ah", p.remainAh, p.fullAh);
+    else if (!std::isnan(p.remainAh)) lv_label_set_text_fmt(pRow[i][PK_AH], "%.0f Ah", p.remainAh);
+    else lv_label_set_text(pRow[i][PK_AH], DASH);
+    if (p.a < -0.3f && duration(b2, sizeof b2, p.ttgMin)) lv_label_set_text(pRow[i][PK_TTG], b2);
+    else lv_label_set_text(pRow[i][PK_TTG], charging ? "Charging" : std::isnan(p.a) ? DASH : "Idle");
+    // cells
+    int lo, hi;
+    const bool cells = packCells(p, lo, hi);
+    const float spread = cells ? p.cellV[hi] - p.cellV[lo] : NAN;
+    const int mv = cells ? (int)lroundf(spread * 1000) : 0;
+    const bool even = !cells || mv < 5;  // no lowest / highest worth marking
+    const lv_color_t spreadC = mv > 150 ? C_BAD : mv > 50 ? C_WARN : C_GOOD;
+    if (cells) lv_label_set_text_fmt(pSpread[i], "spread %d mV", mv);
+    else lv_label_set_text(pSpread[i], DASH);
+    lv_obj_set_style_text_color(pSpread[i], cells ? spreadC : C_MUTED, 0);
+    const float window = fmaxf(0.05f, cells ? spread : 0);  // bars: the highest cell full, 50 mV below it a quarter
+    const int nc = std::min(p.cells, MAX_CELLS);
+    char bal[48] = "";
+    for (int c = 0; c < MAX_CELLS; c++) {
+      show(pCell[i][c], c < nc);
+      if (c >= nc) continue;
+      const float v = p.cellV[c];
+      const bool balancing = p.balancing & (1u << c);
+      if (balancing) snprintf(bal + strlen(bal), sizeof bal - strlen(bal), "%s%d", bal[0] ? ", " : "", c + 1);
+      if (std::isnan(v)) {
+        lv_label_set_text(pCellV[i][c], DASH);
+        lv_obj_set_width(pCellFill[i][c], 0);
+      } else {
+        lv_label_set_text_fmt(pCellV[i][c], "%.3f V", v);
+        const float f = cells ? 1 - (p.cellV[hi] - v) / window * 0.75f : 1;
+        lv_obj_set_width(pCellFill[i][c], LV_PCT((int)lroundf(100 * constrain(f, 0.1f, 1.0f))));
+      }
+      lv_obj_set_style_bg_color(pCellFill[i][c], balancing ? C_DC : C_BATT, 0);
+      const char* tag = !even && c == lo ? "low" : !even && c == hi ? "high" : balancing ? "bal" : "";
+      lv_label_set_text(pCellTag[i][c], tag);
+      lv_obj_set_style_text_color(pCellTag[i][c], tag[0] == 'b' ? C_DC : mv > 50 ? spreadC : C_MUTED, 0);
+    }
+    show(pBal[i], bal[0] != 0);
+    if (bal[0]) lv_label_set_text_fmt(pBal[i], LV_SYMBOL_SHUFFLE "  Balancing cell%s %s", strchr(bal, ',') ? "s" : "", bal);
+    // temperatures, cycles, health
+    fmtTemp(b, sizeof b, p.mosC, s.celsius);
+    lv_label_set_text(pRow[i][PK_MOS], b);
+    char t1[16], t2[16];
+    fmtTemp(t1, sizeof t1, p.cellC[0], s.celsius);
+    fmtTemp(t2, sizeof t2, p.cellC[1], s.celsius);
+    if (!std::isnan(p.cellC[0]) && !std::isnan(p.cellC[1])) lv_label_set_text_fmt(pRow[i][PK_CELLT], "%s  %s", t1, t2);
+    else lv_label_set_text(pRow[i][PK_CELLT], std::isnan(p.cellC[0]) ? t2 : t1);
+    if (p.cycles >= 0) lv_label_set_text_fmt(pRow[i][PK_CYCLES], "%d", p.cycles);
+    else lv_label_set_text(pRow[i][PK_CYCLES], DASH);
+    if (!std::isnan(p.soh)) lv_label_set_text_fmt(pRow[i][PK_SOH], "%.0f%%", p.soh);
+    else lv_label_set_text(pRow[i][PK_SOH], DASH);
+    // what the BMS says
+    if (p.alarmLevel > 0) {
+      lv_label_set_text_fmt(pStatus[i], LV_SYMBOL_WARNING "  %s", p.alarm[0] ? p.alarm : "BMS warning");
+      lv_obj_set_style_text_color(pStatus[i], p.alarmLevel >= 2 ? C_BAD : C_WARN, 0);
+    } else {
+      lv_label_set_text(pStatus[i], LV_SYMBOL_OK "  No warnings");
+      lv_obj_set_style_text_color(pStatus[i], C_GOOD, 0);
+    }
+  }
+  // parallel packs: do they share the work evenly? (one pack: what its BMS says)
+  if (n >= 2) {
+    const PackSharing sh = packSharing(l);
+    lv_label_set_text(pShare, sh.have ? sh.text : "Sharing: waiting for each pack's current");
+    lv_obj_set_style_text_color(pShare, !sh.have ? C_MUTED : sh.level ? C_WARN : C_GOOD, 0);
+  } else {
+    lv_label_set_text(pShare, lv_label_get_text(pStatus[0]));
+    lv_obj_set_style_text_color(pShare, lv_obj_get_style_text_color(pStatus[0], 0), 0);
+  }
+  show(pShare, true);
+  const lv_font_t* f = strlen(lv_label_get_text(pShare)) > 26 ? &lv_font_montserrat_14 : &lv_font_montserrat_16;
+  lv_obj_set_style_text_font(pShare, f, 0);
+  (lv_obj_set_height)(pShare, f->line_height);  // one line, dots when too long
+}
+
 static void updateSolarPage(const Live& l, bool ok) {
   char v[16];
   const char* u;
@@ -1591,7 +1907,7 @@ void update() {
   lv_obj_set_style_bg_color(statusDot, stat.color, 0);
   lv_obj_set_style_max_width(statusLbl, page == P_NOW ? 170 : 250, 0);
   lv_obj_align(lv_obj_get_parent(statusLbl), LV_ALIGN_TOP_MID, 0, page == P_NOW ? 258 : 282);
-  show(lv_obj_get_parent(statusLbl), !(page == P_CTRL || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
+  show(lv_obj_get_parent(statusLbl), !(page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
 
   // edge ring
   const bool haveSoc = ok && !std::isnan(l.soc);
@@ -1612,6 +1928,15 @@ void update() {
 
   updateNow(l, s, ok, low);
   updateBatteryPage(l, haveSoc, low);
+  updatePacksPage(l, s, ok);
+  // the Batteries page starts at its overview each time it comes round
+  if (page != P_PACKS && lv_obj_get_scroll_y(pScroll) != 0) packsScrollTo(0, LV_ANIM_OFF);
+#ifdef GC_SIM
+  if (simScrollY >= 0) {
+    lv_obj_update_layout(pScroll);
+    packsScrollTo(simScrollY, LV_ANIM_OFF);
+  }
+#endif
   updateSolarPage(l, ok);
   updateAcPage(l, s, ok);
   updateControls(l, s, ok);
@@ -1624,3 +1949,8 @@ void update() {
 }
 
 }  // namespace ui
+
+#ifdef GC_SIM
+/** SIM_SCROLL: the Batteries page scrolled down this far (design pixels). */
+void simScrollPacks(int y) { ui::simScrollY = y; }
+#endif

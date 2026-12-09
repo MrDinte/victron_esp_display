@@ -20,7 +20,7 @@
 <main>
   <div class="brand"><img src="favicon.svg" alt="">VicTouch</div>
   <h1>Install VicTouch on the screen</h1>
-  <p class="lede">A dashboard for <b>Victron</b> systems (campervans, boats, off-grid and home), for four ESP32-S3 screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600), the <b>ESP32-S3-Touch-LCD-4.3</b> (4.3", 800×480, the 7" pages scaled), the LCDwiki <b>ES3C40P</b> (4", 480×320) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your GX device (Cerbo GX, Ekrano, Venus GX...) over MQTT on your own Wi-Fi: battery, solar, the AC input (mains, generator or shore), the inverter/charger, loads, tanks and temperatures. No cloud, no VRM account needed. <span class="ver" id="ver"></span></p>
+  <p class="lede">A dashboard for <b>Victron</b> systems (campervans, boats, off-grid and home), for four ESP32-S3 screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600), the <b>ESP32-S3-Touch-LCD-4.3</b> (4.3", 800×480, the 7" pages scaled), the LCDwiki <b>ES3C40P</b> (4", 480×320) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your GX device (Cerbo GX, Ekrano, Venus GX...) over MQTT on your own Wi-Fi: battery, solar, the AC input (mains, generator or shore), the inverter/charger, loads, tanks and temperatures. No cloud, no VRM account needed. WattCycle Bluetooth batteries too, with the battery bridge (step 6). <span class="ver" id="ver"></span></p>
 
   <section class="card">
     <h2>1. Connect the board</h2>
@@ -104,6 +104,32 @@
     <h2>5. Updates</h2>
     <p>The screen updates over Wi-Fi, so you only need USB once. It looks for a new version when it starts and every hour. When one is out, a red dot appears on the 7" and 4.3" screens' settings button and its <b>Settings &amp; info</b> page says so: tap <b>Firmware</b>, then tap again to install. On the round and 4" screens the red dot is on the Settings button on the first page: on the Settings page, tap the version, then tap again. Or press <b>Install update</b> on the phone settings page. It never installs on its own.</p>
     <p class="help">Every update is digitally signed, and the screen refuses anything that isn't signed with VicTouch's key. Set a PIN on the phone settings page so only you can change settings or start an update.</p>
+  </section>
+  <section class="card" id="bridge">
+    <h2>6. WattCycle batteries (battery bridge)</h2>
+    <p>WattCycle batteries only talk Bluetooth. A small <b>ESP32-S3 dev board with 16 MB flash and 8 MB PSRAM (N16R8)</b> near the batteries reads every one of them (charge, voltage, current, each cell, temperatures, cycles, health, BMS protections) and sends them to the GX device. They then show in Venus OS, in VRM and on every VicTouch screen's <b>Batteries</b> page, from anywhere.</p>
+    <div class="install">
+      <esp-web-install-button manifest="firmware/bridge/manifest.json">
+        <button slot="activate" class="primary" style="width:100%">Install the battery bridge (ESP32-S3 N16R8 board)</button>
+        <span slot="unsupported" class="warn">This browser can't install firmware. Open this page in Chrome or Edge on a computer.</span>
+        <span slot="not-allowed" class="warn">This page must be opened over https (as it is on GitHub Pages).</span>
+      </esp-web-install-button>
+    </div>
+    <ol class="steps" style="margin-top:14px">
+      <li>Plug the board's USB-C port marked <b>USB</b> (or <b>OTG</b>; if it doesn't show up, try the other one, marked <b>COM</b>/<b>UART</b>) into this computer and install as in step 2. Tick <b>Erase device</b> the first time.</li>
+      <li>Power it near the batteries (a USB phone charger or a 12 V USB socket). It has no screen.</li>
+      <li>On your phone join the Wi-Fi <b>VicTouch-Bridge</b>. On the page that opens: the caravan's Wi-Fi (the one the GX device is on), the GX device's IP address (and GX password if the security profile is Weak), and how many batteries you have. Save.</li>
+      <li>It finds the nearest WattCycle batteries by itself and keeps to those. Its page (address in your router's device list, <b>victouch-bridge</b>) shows each battery's readings, and their Bluetooth addresses so you can check they are yours.</li>
+      <li><b>Close the WattCycle phone app</b>: a battery takes one Bluetooth connection at a time. The bridge's page has a button that lets go for 10 minutes when you want the app.</li>
+    </ol>
+    <p><b>Once, on the GX device:</b> it needs the free add-on <b>dbus-mqtt-devices</b>, which turns the bridge's batteries into GX battery devices. Log in to the GX over SSH (<b>Settings → General → Access level → Superuser</b> and set a root password, then <b>Settings → General → SSH on LAN</b>), then:</p>
+    <pre style="white-space:pre-wrap;background:rgba(127,127,127,.12);padding:10px;border-radius:8px">ssh root@&lt;GX IP address&gt;
+wget -qO - https://mrdinte.github.io/victron_esp_display/cerbo/install.sh | sh</pre>
+    <ol class="steps">
+      <li>It installs dbus-mqtt-devices and adds the extra battery values (cells, temperatures, BMS alarms). Run it again after a Venus OS update if the cells stop showing.</li>
+      <li>Each battery appears as <b>WattCycle 1</b>, <b>WattCycle 2</b>..., and with two or more also <b>WattCycle bank</b> (all of them together). No SmartShunt? Choose <b>WattCycle bank</b> under <b>Settings → System setup → Battery monitor</b>.</li>
+      <li>The bridge only reports. It never sends charge limits, so losing Bluetooth can't stop your chargers.</li>
+    </ol>
   </section>
 </main>
 <script type="module">

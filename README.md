@@ -30,6 +30,9 @@ Venus OS) over **MQTT**, in one of two ways:
 - **Controls**: switch the GX device's relays (when their function is Manual) and switch outputs
   such as a SmartSwitch or GX IO-Extender, plus brightness, theme, colours, dimming and Wi-Fi
 - **Battery**: charge, voltage, current, power, time to go, Ah used, temperature, today's in/out and lowest/highest charge
+- **Batteries**: each battery with its own BMS (WattCycle Bluetooth batteries through the battery bridge):
+  how full each one is, whether parallel batteries share the work evenly, and per battery the cell voltages,
+  balancing, temperatures, cycles, health and BMS warnings
 - **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks**: fresh/grey/black water, fuel, LPG
@@ -95,6 +98,11 @@ the project's key. If a new version fails to start, the screen rolls back to the
   ```bash
   pio run -e knob18
   ```
+  ```bash
+  pio run -e bridge
+  ```
+  (the WattCycle battery bridge: an ESP32-S3 N16R8 dev board with no screen that reads WattCycle batteries
+  over Bluetooth and adds them to the GX device through dbus-mqtt-devices; GX side: `docs/cerbo/install.sh`)
 - **PC preview** (renders every page to `sim/out/*.png` with the real UI code, no hardware):
   ```bash
   sh sim/build.sh && sh sim/render.sh

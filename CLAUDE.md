@@ -53,6 +53,39 @@ the inverter/charger, loads, tanks and temperatures.
     The 7" renders were checked pixel-identical after adding this.
   - Preview: `BOARD=43 sh sim/build.sh && sh sim/render43.sh` (writes `docs/images/screen-43.png`).
 - **Round knob**: Waveshare ESP32-S3-Knob-Touch-LCD-1.8, 360x360 round, rotary knob. PlatformIO env `knob18` (CMake var `GC_BOARD=knob18`, define `GC_KNOB18`).
+- **Battery bridge** (0.6.0, no screen): an ESP32-S3 N16R8 dev board (the owner bought a "Lonely Binary ESP32-S3 N16R8
+  Gold Edition" with an antenna) in the caravan reads the owner's **2x WattCycle 12 V 314 Ah Smart Mini** (Bluetooth only,
+  2025) and sends them to the Cerbo. PlatformIO env `bridge` (CMake `GC_BOARD=bridge`, define `GC_BRIDGE`, project
+  `victouch-bridge`, OTA `firmware/bridge/ota.json`, sdkconfig `sdkconfig.defaults.bridge` with NimBLE central). Hotspot
+  `VicTouch-Bridge`, hostname `victouch-bridge`, BOOT held 5 s = wipe settings. Its build leaves out main.cpp, ui*, board*,
+  victron.cpp, data.cpp and the fonts (src/CMakeLists.txt); `bridge.cpp` provides the `victron::` functions net.cpp/ota.cpp use.
+  - `wattcycle_proto.cpp` (portable, PC test `sh tools/test_wattcycle.sh` with real captured frames, run in CI): frames
+    and parsing, from qume/wattcycle_ble's PROTOCOL.md (MIT, no code copied). Service FFF0, write FFF2, notify FFF1,
+    "HiLink" to FFFA after connecting. Head 0x7E or 0x1E (detected). Reads 0x8C analog every 5 s, 0x8D warnings every
+    30 s, 0x92 product once. CRC = plain Modbus CRC16, high byte first in the frame.
+  - `wattcycle.cpp`: NimBLE. Settings `packAddrs` (NVS `packs`) + `packCount` (`npacks`, default 2). While fewer are saved
+    it scans (names XDZN*/WT*) and saves the strongest, so it sticks to the same batteries (a neighbour's could be near).
+    One connection per battery; the WattCycle app can't connect meanwhile: phone page button "let go 10 min" (`/pause`).
+  - `bridge.cpp`: local MQTT to the GX (same host/port/password settings as the screens; VRM not offered) and the
+    community driver **dbus-mqtt-devices** (freakent, MIT, v0.9.0): Status/DBus registration, values through
+    `device/<id>/Proxy`, last will = connected 0. Client id `vtbridge-<mac>`. Services `b1..bn` = each battery
+    ("WattCycle 1..") and `bank` (2+ packs; sums, sent only while every pack is fresh, for "Battery monitor" without a
+    SmartShunt). Never sends CVL/CCL/AllowToCharge. Stale (60 s) packs are sent as nulls.
+  - Paths: Soc, Soh, Dc/0/*, Capacity (= remaining Ah, like serial-battery), InstalledCapacity (full Ah), ConsumedAmphours,
+    TimeToGo, History/ChargeCycles, System/* (cells min/max/ids, MOS/Pcb/Temperature1-2), Voltages/Cell1-8, Sum, Diff,
+    Balances/Cell1-8, Balancing, Alarms/* (from protection bits = 2, warning bits = 1, cell spread > 0.2 V = imbalance 1),
+    Bms/* raw registers. Only paths in the driver's services.yml exist, so **`docs/cerbo/install.sh`** (run over SSH on the
+    GX: `wget -qO - https://mrdinte.github.io/victron_esp_display/cerbo/install.sh | sh`) installs the driver and inserts
+    the extra paths after `battery:` (marker comment; idempotent; a `.before-victouch` copy is kept).
+  - Screens: `Store::composePacks()` makes `Live::packs` from battery services whose DeviceName starts `vtbridge` (not
+    `:bank`), or any battery with `Voltages/Cell1`. The battery-monitor name skips the single packs. Every screen has a
+    **Batteries** page after Battery (owner: "a screen that shows the battery data and how full they are ... all bms data",
+    "each battery on a page or scroll down"): how full each is, sharing verdict (`ui::packSharing()`: uneven when a pack
+    carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then a section per battery (scroll
+    down) with cells, balancing, temperatures, cycles, health, BMS status. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
+    `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>`.
+  - **Not tested on hardware yet.** Unknowns: the batteries' firmware head byte, whether warning-register bits mean what
+    PROTOCOL.md says, the Venus OS battery-monitor choice.
 
 Based on the owner's GridCheck_Screen firmware (github.com/MrDinte/GridCheck_Screen):
 the board drivers, the Wi-Fi/setup web page, signed OTA, the data logger and the UI
@@ -89,6 +122,7 @@ pio run -e waveshare_7b
 pio run -e waveshare_43
 pio run -e es3c40p
 pio run -e knob18
+pio run -e bridge        # WattCycle battery bridge (no screen)
 ```
 ESP-IDF 5.3 via PlatformIO (`espressif32@6.9.0`, `framework = espidf`), LVGL 8.4.0.
 A clean build of one env takes about 3-4 minutes in the cloud container.
@@ -169,6 +203,8 @@ sim/render_round.sh                     # knob
 | `src/ui_wifi.cpp` | 7" / 4.3" on-screen Wi-Fi picker (list, QWERTY keyboard, joining) |
 | `src/ui_wide.h` | declarations shared by `ui.cpp`, `ui_pages.cpp`, `ui_wifi.cpp` (not the knob) |
 | `src/ui_round.cpp` | knob UI, also the 4" (with side arrows) |
+| `src/main_bridge.cpp`, `bridge.cpp`, `wattcycle*.cpp` | battery bridge: app_main, GX sender (dbus-mqtt-devices), Bluetooth reader, frame parsing |
+| `docs/cerbo/install.sh` | GX side of the bridge: installs dbus-mqtt-devices and the extra battery paths |
 | `src/board.cpp` / `board_knob.cpp` / `board_40.cpp` | display, touch, backlight drivers (from GridCheck); board.cpp also does the 4.3"; board_40 the 4" |
 | `src/fonts/` | generated by `tools/make_fonts.sh` (eh_num_56/76, eh_icons_28/44) |
 | `tools/sign.py` | signs a firmware image (ECDSA P-256, trailer `GCSIG001`) |
@@ -191,14 +227,15 @@ sim/render_round.sh                     # knob
 - The app's project name must match (`victouch` / `victouch-knob18`) and the
   version must be newer, or the update is refused. Rollback is enabled.
 - OTA URLs: `https://mrdinte.github.io/victron_esp_display/firmware/ota.json` (7"),
-  `.../firmware/43/ota.json` (4.3"), `.../firmware/40/ota.json` (4") and `.../firmware/knob18/ota.json` (knob).
+  `.../firmware/43/ota.json` (4.3"), `.../firmware/40/ota.json` (4"), `.../firmware/knob18/ota.json` (knob) and
+  `.../firmware/bridge/ota.json` (battery bridge).
 
 ## Gotchas
 
 - **`Live` is 1.6 KB** (since 0.3.0's switches). Never put one, or a `Live()` temporary, on a small task stack:
   0.3.0-0.4.0 restarted the knob as soon as Wi-Fi came up (victron task, 6 KB stack, frame 3.9 KB), and
   every OTA to those versions rolled back ("update looping"). Use `clearLive()` and static/heap copies; the
-  victron task has 8 KB. Check frames with `-fstack-usage` (compile_commands.json in `.pio/build/<env>`).
+  victron task has 8 KB. Since 0.6.0 (`Live::packs`) it is about 2.3 KB. Check frames with `-fstack-usage` (compile_commands.json in `.pio/build/<env>`).
 - **The UI task has a watchdog** (0.4.2): it subscribes itself (`esp_task_wdt_add`), and `CONFIG_ESP_TASK_WDT_PANIC=y`
   with a 20 s timeout and idle tasks not watched (`sdkconfig.defaults*`). `LV_ASSERT_HANDLER` is `abort()`. Before, a hung
   UI loop sat there for good: owner (2026-12-09) "when the device goes to sleep neither the button or touching the screen
@@ -259,7 +296,8 @@ Done:
    first test on the real board. Owner deferred ("lets worry about friagate later"): show
    Frigate cameras (possible as snapshots from Frigate's HTTP API `/api/<camera>/latest.jpg`, refreshed every
    second or two; needs the Frigate address and camera names).
-5. **WattCycle batteries** (owner, 2026-12-09, asked, not started): read the caravan's WattCycle LiFePO4 batteries
+5. **WattCycle batteries**: done in 0.6.0 as the battery bridge (see the board list at the top); waiting for the
+   owner's board and first test. Original plan (owner, 2026-12-09): read the caravan's WattCycle LiFePO4 batteries
    (Bluetooth BMS). The screen is in the car, away from the caravan, so the plan is a small ESP32-S3 board in the
    caravan (owner to buy an "ESP32-S3 DevKitC-1 N16R8" or M5Stack AtomS3 Lite): it reads the batteries over BLE and
    publishes them to the Cerbo's MQTT for the community add-on dbus-mqtt-devices, so they appear in Venus OS, VRM and
@@ -361,7 +399,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
 - Top bar 72 px: clock/date, plus chips for solar today and the first temperature (or battery V).
   Bottom bar 64 px: status pill (max 470 px, dots when longer), 10 page dots, Controls (power icon),
   Home and Settings buttons, a red dot on Settings when an update is available.
-- Pages (0.4.0): Now, Controls, Battery, Solar, AC, Tanks, Sensors, Today, History, Settings & info.
+- Pages (0.6.0): Now, Controls, Battery, Batteries, Solar, AC, Tanks, Sensors, Today, History, Settings & info.
 - Now (0.4.1, Venus OS style; owner: "I dont like the home page with arrows and circle in middle use more
   venus styles"): four cards, Solar and AC input on the left, AC loads and DC loads on the right (each:
   icon, title, big value in eh_num_56, a state line, "Today X kWh"; tap opens Solar / AC / AC / Today).
@@ -394,7 +432,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   Pills: Colours (cycles), Theme, Dim, Restart. Reset all: hold for 5 s.
 
 ### Knob UI (360×360 round; `ui_round.cpp`)
-- 11 pages (0.3.0): Now, Controls, Battery, Solar, AC input, Tanks, Sensors, Today, Settings, This
+- 12 pages (0.6.0): Now, Controls, Battery, Batteries, Solar, AC input, Tanks, Sensors, Today, Settings, This
   screen, Connection. The knob turns round and round through them; swiping works too. Since 0.4.1 (owner:
   "slow down the page scrolling its way too fast") one page per turn, at most one every 350 ms
   (`KNOB_GAP_MS`); the Wi-Fi list scrolls one row per turn.

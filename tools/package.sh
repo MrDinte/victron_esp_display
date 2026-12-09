@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the firmware for both screens and writes the files for installing and updating them.
 # 7" (ESP32-S3-Touch-LCD-7B) into <out>/, 4" (LCDwiki ES3C40P) into <out>/40/,
-# round 1.8" knob (ESP32-S3-Knob-Touch-LCD-1.8) into <out>/knob18/:
+# round 1.8" knob (ESP32-S3-Knob-Touch-LCD-1.8) into <out>/knob18/, 4.3" into <out>/43/,
+# and the WattCycle battery bridge (ESP32-S3 N16R8 dev board, no screen) into <out>/bridge/:
 #   <out>/victouch-7b-<v>-bootloader.bin   \
 #   <out>/victouch-7b-<v>-partitions.bin    | first install over USB (web flasher
 #   <out>/victouch-7b-<v>-otadata.bin       | or esptool), see manifest.json
@@ -85,4 +86,5 @@ package waveshare_7b victouch-7b "$OUT" "Waveshare ESP32-S3-Touch-LCD-7B"
 package waveshare_43 victouch-43 "$OUT/43" "Waveshare ESP32-S3-Touch-LCD-4.3"
 package es3c40p victouch-40 "$OUT/40" "LCDwiki ES3C40P 4.0 inch ESP32-S3 Display"
 package knob18 victouch-knob18 "$OUT/knob18" "Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
+package bridge victouch-bridge "$OUT/bridge" "an ESP32-S3 N16R8 board (battery bridge)"
 rm -f "$TMPH" "$TMPH.h"

@@ -78,6 +78,16 @@ const char* const TOPICS[] = {
     "battery/+/Capacity",
     "battery/+/InstalledCapacity",
     "battery/+/Alarms/+",
+    // batteries with their own BMS (WattCycle through the VicTouch battery bridge, serial-battery drivers)
+    "battery/+/DeviceName",
+    "battery/+/Soc",
+    "battery/+/Soh",
+    "battery/+/Dc/0/+",
+    "battery/+/TimeToGo",
+    "battery/+/History/ChargeCycles",
+    "battery/+/Voltages/+",
+    "battery/+/Balances/+",
+    "battery/+/System/+",
     "solarcharger/+/Yield/Power",
     "solarcharger/+/State",
     "solarcharger/+/Pv/V",
@@ -271,6 +281,84 @@ static float sum3(const Store& s, const char* fmt, bool* any = nullptr) {
 
 static float orZero(float v) { return std::isnan(v) ? 0 : v; }
 
+/** Words for a battery alarm path (Alarms/<name>), and the order they matter in. */
+static const char* const PACK_ALARMS[][2] = {
+    {"InternalFailure", "BMS fault"},          {"HighCellVoltage", "Cell voltage high"},
+    {"LowCellVoltage", "Cell voltage low"},    {"HighVoltage", "Voltage high"},
+    {"LowVoltage", "Voltage low"},             {"HighChargeCurrent", "Charge current high"},
+    {"HighDischargeCurrent", "Discharge current high"}, {"HighChargeTemperature", "Too hot to charge"},
+    {"LowChargeTemperature", "Too cold to charge"}, {"HighTemperature", "Hot"},
+    {"LowTemperature", "Cold"},                {"CellImbalance", "Cells out of balance"},
+    {"LowSoc", "Low"},
+};
+
+void Store::composePacks(Live& o) const {
+  o.nPacks = 0;
+  int ids[8];
+  const int n = instances("battery", ids, 8);
+  struct Found { int id; char dn[40]; };
+  Found f[MAX_PACKS];
+  int nf = 0;
+  for (int i = 0; i < n && nf < MAX_PACKS; i++) {
+    const char* dn = strOf("battery", ids[i], "DeviceName");
+    const bool bridge = !strncmp(dn, "vtbridge", 8);
+    if (bridge && strstr(dn, ":bank")) continue;  // all the packs together: that's the battery monitor
+    // other drivers: a battery with its own cell voltages (dbus-serialbattery and the like)
+    if (!bridge && std::isnan(numOf("battery", ids[i], "Voltages/Cell1"))) continue;
+    f[nf].id = ids[i];
+    snprintf(f[nf].dn, sizeof f[nf].dn, "%s", dn);
+    nf++;
+  }
+  // in the bridge's order (b1, b2...), then by instance
+  for (int i = 1; i < nf; i++)  // (a few entries: insertion sort)
+    for (int j = i; j > 0; j--) {
+      const int c = strcmp(f[j - 1].dn, f[j].dn);
+      if (c < 0 || (c == 0 && f[j - 1].id < f[j].id)) break;
+      std::swap(f[j - 1], f[j]);
+    }
+  for (int i = 0; i < nf; i++) {
+    Pack& p = o.packs[o.nPacks++];
+    p = Pack();
+    const int id = f[i].id;
+    const char* nm = strOf("battery", id, "CustomName");
+    if (!nm[0]) nm = strOf("battery", id, "ProductName");
+    if (nm[0]) snprintf(p.name, sizeof p.name, "%s", nm);
+    else snprintf(p.name, sizeof p.name, "Battery %d", i + 1);
+    p.soc = numOf("battery", id, "Soc");
+    p.soh = numOf("battery", id, "Soh");
+    p.v = numOf("battery", id, "Dc/0/Voltage");
+    p.a = numOf("battery", id, "Dc/0/Current");
+    p.remainAh = numOf("battery", id, "Capacity");
+    p.fullAh = numOf("battery", id, "InstalledCapacity");
+    const float ttg = numOf("battery", id, "TimeToGo");
+    p.ttgMin = ttg > 0 && ttg < 8640000 ? ttg / 60 : NAN;
+    const float cyc = numOf("battery", id, "History/ChargeCycles");
+    p.cycles = std::isnan(cyc) ? -1 : (int)cyc;
+    p.mosC = numOf("battery", id, "System/MOSTemperature");
+    p.cellC[0] = numOf("battery", id, "System/Temperature1");
+    p.cellC[1] = numOf("battery", id, "System/Temperature2");
+    if (std::isnan(p.cellC[0])) p.cellC[0] = numOf("battery", id, "Dc/0/Temperature");
+    float nc = numOf("battery", id, "System/NrOfCellsPerBattery");
+    char k[24];
+    for (int c = 0; c < MAX_CELLS; c++) {
+      snprintf(k, sizeof k, "Voltages/Cell%d", c + 1);
+      p.cellV[c] = numOf("battery", id, k);
+      if (!std::isnan(p.cellV[c]) && (std::isnan(nc) || nc < c + 1)) nc = c + 1;
+      snprintf(k, sizeof k, "Balances/Cell%d", c + 1);
+      if (numOf("battery", id, k) > 0.5f) p.balancing |= 1 << c;
+    }
+    p.cells = std::isnan(nc) ? 0 : std::min((int)nc, MAX_CELLS);
+    for (const auto& a : PACK_ALARMS) {
+      snprintf(k, sizeof k, "Alarms/%s", a[0]);
+      const float v = numOf("battery", id, k);
+      if (!std::isnan(v) && (int)v > p.alarmLevel) {
+        p.alarmLevel = (int)v;
+        snprintf(p.alarm, sizeof p.alarm, "%s", a[1]);
+      }
+    }
+  }
+}
+
 void Store::compose(Live& o) const {
   // ---- battery
   o.soc = num("system/0/Dc/Battery/Soc");
@@ -284,17 +372,28 @@ void Store::compose(Live& o) const {
   if (std::isnan(bw) && !std::isnan(o.battV) && !std::isnan(o.battA)) bw = o.battV * o.battA;
   o.battery = orZero(bw) / 1000;
   {
-    int ids[4];
-    const int n = instances("battery", ids, 4);
+    int ids[8];
+    const int n = instances("battery", ids, 8);
     o.battName[0] = 0;
     o.capacityAh = NAN;
-    if (n) {
-      const char* nm = strOf("battery", ids[0], "CustomName");
-      if (!nm[0]) nm = strOf("battery", ids[0], "ProductName");
-      snprintf(o.battName, sizeof o.battName, "%s", nm);
-      o.capacityAh = numOf("battery", ids[0], "Capacity");
-      if (std::isnan(o.capacityAh)) o.capacityAh = numOf("battery", ids[0], "InstalledCapacity");
+    // the battery monitor: the first battery that isn't one of the bridge's single packs
+    // (the bridge's "bank" counts: it is all the packs together)
+    int pick = -1;
+    for (int i = 0; i < n && pick < 0; i++) {
+      const char* dn = strOf("battery", ids[i], "DeviceName");
+      const bool bridgePack = !strncmp(dn, "vtbridge", 8) && !strstr(dn, ":bank");
+      if (!bridgePack) pick = ids[i];
     }
+    if (pick >= 0) {
+      const char* nm = strOf("battery", pick, "CustomName");
+      if (!nm[0]) nm = strOf("battery", pick, "ProductName");
+      snprintf(o.battName, sizeof o.battName, "%s", nm);
+      const bool bank = strstr(strOf("battery", pick, "DeviceName"), ":bank") != nullptr;
+      // the bridge's Capacity is what is left (like serial-battery drivers); InstalledCapacity is the size
+      o.capacityAh = bank ? numOf("battery", pick, "InstalledCapacity") : numOf("battery", pick, "Capacity");
+      if (std::isnan(o.capacityAh)) o.capacityAh = numOf("battery", pick, "InstalledCapacity");
+    }
+    composePacks(o);
   }
 
   // ---- solar: chargers (DC) and PV inverters (AC)
@@ -495,8 +594,8 @@ void Store::compose(Live& o) const {
       {"inverter", "Alarms/HighTemperature", "Inverter is hot"},
   };
   for (const A& a : ALARMS) {
-    int ids[4];
-    const int n = instances(a.svc, ids, 4);
+    int ids[8];
+    const int n = instances(a.svc, ids, 8);
     for (int i = 0; i < n; i++) {
       const float v = numOf(a.svc, ids[i], a.path);
       if (!std::isnan(v) && (int)v > o.alarmLevel) {
@@ -586,6 +685,33 @@ void demoFill(Live& out) {
     snprintf(out.switches[i].name, sizeof out.switches[i].name, "%s", SW[i][0]);
     snprintf(out.switches[i].path, sizeof out.switches[i].path, "%s", SW[i][1]);
     out.switches[i].state = demoSwitchState[i];
+  }
+  demoPacks(out);
+}
+
+void demoPacks(Live& out) {
+  // two WattCycle 314 Ah packs in parallel, sharing the battery current a little unevenly
+  out.nPacks = 2;
+  const float soc = std::isnan(out.soc) ? 70 : out.soc;
+  const float amps = std::isnan(out.battA) ? 0 : out.battA;
+  static const float CELL_OFS[2][4] = {{0.002f, -0.001f, 0.004f, -0.003f}, {0.001f, 0.000f, -0.002f, 0.009f}};
+  for (int i = 0; i < 2; i++) {
+    Pack& p = out.packs[i];
+    p = Pack();
+    snprintf(p.name, sizeof p.name, "WattCycle %d", i + 1);
+    p.soc = std::min(100.0f, soc + (i ? -2.0f : 1.0f));
+    p.soh = i ? 99 : 100;
+    p.fullAh = 314;
+    p.remainAh = p.fullAh * p.soc / 100;
+    p.a = amps * (i ? 0.47f : 0.53f);
+    p.cells = 4;
+    const float cell = 3.2f + p.soc / 100 * 0.12f + p.a * 0.0008f;
+    p.v = 0;
+    for (int c = 0; c < 4; c++) p.cellV[c] = cell + CELL_OFS[i][c], p.v += p.cellV[c];
+    p.balancing = i ? 0x08 : 0;
+    p.ttgMin = p.a < -0.5f ? p.remainAh / -p.a * 60 : NAN;
+    p.cycles = i ? 41 : 38;
+    p.mosC = 24.5f + i, p.cellC[0] = 21.0f + i * 0.5f, p.cellC[1] = 21.3f + i * 0.4f;
   }
 }
 

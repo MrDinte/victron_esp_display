@@ -1,10 +1,11 @@
 // The 7" layout (1024x600; the 4.3" uses it scaled): a top bar (clock, solar today, a
-// temperature or battery voltage), ten pages you swipe between, and a bottom bar (status,
+// temperature or battery voltage), eleven pages you swipe between, and a bottom bar (status,
 // page dots, Controls, Home and Settings).
 //   0 Now        power flow: solar, AC in, AC loads, DC loads around the battery, with gauges
 //   1 Controls   relays and switch outputs, and this screen's settings
-//   2 Battery    3 Solar    4 AC (inverter/charger and AC input)    5 Tanks    6 Sensors
-//   7 Today      8 History  9 Settings & info
+//   2 Battery    3 Batteries (each pack's BMS: cells, sharing)    4 Solar
+//   5 AC (inverter/charger and AC input)    6 Tanks    7 Sensors
+//   8 Today      9 History  10 Settings & info
 #include "ui.h"
 
 #include <strings.h>
@@ -21,7 +22,7 @@
 
 namespace ui {
 
-enum { P_NOW, P_CTRL, P_BATT, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_HIST, P_INFO, PAGES };
+enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_HIST, P_INFO, PAGES };
 
 // ---- widgets ---------------------------------------------------------------
 static lv_obj_t *clockLbl, *dateLbl, *chipSolar, *chipAside;
@@ -102,14 +103,15 @@ static void buildBars(lv_obj_t* scr) {
   lv_label_set_long_mode(statusLbl, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(statusLbl, 470, 0);  // stops short of the page dots
 
-  // page dots: tap one to jump to that page
+  // page dots: tap one to jump to that page (they fit in 194 px between the status pill and the buttons)
+  constexpr int DOT_STEP = 180 / (PAGES - 1);
   for (int i = 0; i < PAGES; i++) {
     dots[i] = lv_obj_create(bot);
     lv_obj_remove_style_all(dots[i]);
     lv_obj_set_size(dots[i], 14, 5);
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
-    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (PAGES - 1 - i) * 20, -4);
+    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (PAGES - 1 - i) * DOT_STEP, -4);
     lv_obj_add_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(dots[i], 14);
     lv_obj_add_event_cb(dots[i], goPage, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -604,6 +606,7 @@ void create() {
   buildNow(t[P_NOW]);
   buildControls(t[P_CTRL]);
   buildBattery(t[P_BATT]);
+  buildBatteries(t[P_PACKS]);
   buildSolar(t[P_SOLAR]);
   buildAc(t[P_AC]);
   buildTanks(t[P_TANKS]);
@@ -727,6 +730,7 @@ void update() {
     case P_CTRL: updateControls(l, s); break;
     case P_SENS: updateSensors(l, s); break;
     case P_BATT: updateBattery(l, full); break;
+    case P_PACKS: updateBatteries(l, s); break;
     case P_SOLAR: updateSolar(l, full); break;
     case P_AC: updateAc(l, full); break;
     case P_TANKS: updateTanks(l, full); break;

@@ -11,6 +11,8 @@ static constexpr int MAX_MPPT = 4;
 static constexpr int MAX_TANKS = 6;
 static constexpr int MAX_TEMPS = 4;
 static constexpr int MAX_SWITCHES = 6;
+static constexpr int MAX_PACKS = 4;
+static constexpr int MAX_CELLS = 8;
 
 /** A solar charger (MPPT) or a PV inverter. */
 struct SolarCharger {
@@ -44,6 +46,24 @@ struct Switch {
   char path[72] = "";      // "<service>/<instance>/<path>": written as W/<portal id>/<path> {"value": 0|1}
   int state = -1;          // 1 on, 0 off, -1 unknown
   bool momentary = false;  // on only while held
+};
+
+/** One battery with its own BMS: a WattCycle read by the VicTouch battery bridge (DeviceName
+ *  "vtbridge-...:b1"), or any battery service on the GX that publishes cell voltages. */
+struct Pack {
+  char name[24] = "";
+  float soc = NAN, soh = NAN;   // %
+  float v = NAN, a = NAN;       // volts, amps (+ charging)
+  float remainAh = NAN, fullAh = NAN;
+  float ttgMin = NAN;           // time to go, minutes
+  int cycles = -1;
+  int cells = 0;
+  float cellV[MAX_CELLS] = {NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN};
+  uint8_t balancing = 0;        // a bit per cell that is being balanced
+  float mosC = NAN;             // BMS switch (MOSFET) temperature
+  float cellC[2] = {NAN, NAN};  // cell temperature sensors
+  char alarm[32] = "";          // the worst BMS warning or protection, in words
+  int alarmLevel = 0;           // 1 warning, 2 alarm (protection on)
 };
 
 /** Where the inverter/charger's AC input comes from (com.victronenergy.system /Ac/ActiveIn/Source). */
@@ -100,6 +120,10 @@ struct Live {
   // ---- relays and switches the screen can turn on and off
   int nSwitches = 0;
   Switch switches[MAX_SWITCHES];
+
+  // ---- batteries with their own BMS (WattCycle through the battery bridge), one per pack
+  int nPacks = 0;
+  Pack packs[MAX_PACKS];
 
   // ---- warnings: "Low battery", "Inverter overload"...; alarmLevel 1 warning, 2 alarm
   char alarm[64] = "";

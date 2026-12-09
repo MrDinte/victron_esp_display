@@ -1,5 +1,6 @@
-// The 7" / 4.3" pages beyond "Now": Controls, Battery, Solar, AC (inverter/charger and AC
-// input), Tanks, Sensors, Today and History.
+// The 7" / 4.3" pages beyond "Now": Controls, Battery, Batteries (each pack's BMS), Solar, AC
+// (inverter/charger and AC input), Tanks, Sensors, Today and History.
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -706,6 +707,384 @@ void updateSensors(const Live& l, const Settings& s) {
     if (!std::isnan(t.pressure)) lv_label_set_text_fmt(eUnder[i], "%.0f hPa", t.pressure);
     else lv_label_set_text(eUnder[i], "");
   }
+}
+
+// ============================================================================
+// Batteries: each battery with its own BMS (WattCycle, through the VicTouch battery bridge).
+// It scrolls down: the bank first (how full each pack is, and whether the parallel packs share
+// the work evenly), then a section per pack: how full, V / A / W, cells, temperatures, BMS.
+// ============================================================================
+static constexpr int PK_W = W - 64, PK_IN = PK_W - 32;      // a section, and inside its padding
+static constexpr int PK_COL = 440, PK_RX = PK_IN - PK_COL;  // a section's two columns
+static constexpr int PK_BAT_W = 300, PK_BAT_H = 92, PK_BAT_B = 6, PK_BAT_P = 6, PK_CAP_W = 16, PK_CAP_H = 40;
+static constexpr int PK_BAT_IN = PK_BAT_W - 2 * (PK_BAT_B + PK_BAT_P);
+static constexpr int PK_CELL_W = 54, PK_TRACK_W = 30, PK_TRACK_H = 110, PK_ROW = 38;
+static constexpr int PK_SUM_H = 150, PK_SEC_H = 420;
+
+struct PackUi {
+  lv_obj_t *sCol, *sName, *sPct, *sFill, *sSub;  // in the summary at the top
+  lv_obj_t *box, *name, *bms, *body, *cap, *fill, *bolt, *pct, *state;
+  lv_obj_t *v, *a, *w, *ah, *ttg, *tBms, *tCells, *cyc, *spread;
+  lv_obj_t *cell[MAX_CELLS], *track[MAX_CELLS], *cellFill[MAX_CELLS], *mv[MAX_CELLS], *tag[MAX_CELLS], *bal[MAX_CELLS];
+};
+static PackUi pk[MAX_PACKS];
+static lv_obj_t *pkScroll, *pkTotal, *pkSum, *pkShare, *pkShareInfo, *pkNone;
+
+static void buildPackSection(PackUi& u) {
+  u.box = tile(pkScroll, 0, 0, PK_W, PK_SEC_H);
+  u.name = label(u.box, &lv_font_montserrat_24, C_INK, "");
+  lv_obj_set_width(u.name, PK_COL);
+  lv_label_set_long_mode(u.name, LV_LABEL_LONG_DOT);
+  u.bms = label(u.box, &lv_font_montserrat_20, C_GOOD, "");
+  lv_obj_set_width(u.bms, PK_COL + 40);
+  lv_obj_set_style_text_align(u.bms, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_label_set_long_mode(u.bms, LV_LABEL_LONG_DOT);
+  lv_obj_align(u.bms, LV_ALIGN_TOP_RIGHT, 0, 2);
+
+  // how full: a battery on its side that fills from the left
+  constexpr int by = 48;
+  u.cap = plain(u.box);
+  lv_obj_set_size(u.cap, PK_CAP_W + 10, PK_CAP_H);
+  lv_obj_set_pos(u.cap, PK_BAT_W - 10, by + (PK_BAT_H - PK_CAP_H) / 2);
+  lv_obj_set_style_radius(u.cap, 6, 0);
+  lv_obj_set_style_bg_color(u.cap, C_FAINT, 0);
+  lv_obj_set_style_bg_opa(u.cap, LV_OPA_COVER, 0);
+  u.body = plain(u.box);
+  lv_obj_set_size(u.body, PK_BAT_W, PK_BAT_H);
+  lv_obj_set_pos(u.body, 0, by);
+  lv_obj_set_style_radius(u.body, 20, 0);
+  lv_obj_set_style_bg_color(u.body, C_BG, 0);
+  lv_obj_set_style_bg_opa(u.body, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(u.body, C_FAINT, 0);
+  lv_obj_set_style_border_width(u.body, PK_BAT_B, 0);
+  lv_obj_set_style_pad_all(u.body, PK_BAT_P, 0);
+  u.fill = plain(u.body);
+  lv_obj_set_size(u.fill, 0, LV_PCT(100));
+  lv_obj_align(u.fill, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_set_style_radius(u.fill, 10, 0);
+  lv_obj_set_style_bg_color(u.fill, C_BATT, 0);
+  lv_obj_set_style_bg_opa(u.fill, LV_OPA_COVER, 0);
+  u.bolt = label(u.body, &eh_icons_28, C_BG, ICON_BOLT);
+  lv_obj_add_flag(u.bolt, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t* row = plain(u.box);
+  lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 4, 0);
+  lv_obj_set_pos(row, PK_BAT_W + PK_CAP_W + 18, by + 12);
+  u.pct = label(row, &eh_num_56, C_INK, DASH);
+  lv_obj_t* pu = label(row, &lv_font_montserrat_24, C_MUTED, "%");
+  lv_obj_set_style_pad_bottom(pu, 8, 0);
+  u.state = label(u.box, &lv_font_montserrat_20, C_BATT, "");
+  lv_obj_set_width(u.state, PK_COL);
+  lv_label_set_long_mode(u.state, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(u.state, 0, by + PK_BAT_H + 12);
+
+  lv_obj_t* col = plain(u.box);
+  lv_obj_set_pos(col, 0, by + PK_BAT_H + 44);
+  lv_obj_set_size(col, PK_COL, 5 * PK_ROW);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  u.v = factRow(col, "Voltage", PK_ROW);
+  u.a = factRow(col, "Current", PK_ROW);
+  u.w = factRow(col, "Power", PK_ROW);
+  u.ah = factRow(col, "Remaining", PK_ROW);
+  u.ttg = factRow(col, "Time to go", PK_ROW, false);
+
+  // the cells: a bar each, scaled so the differences show; lowest and highest marked
+  lv_obj_t* cc = label(u.box, &lv_font_montserrat_18, C_MUTED, "Cells (mV)");
+  lv_obj_set_pos(cc, PK_RX, by);
+  u.spread = label(u.box, &lv_font_montserrat_18, C_MUTED, "");
+  lv_label_set_recolor(u.spread, true);
+  lv_obj_align(u.spread, LV_ALIGN_TOP_RIGHT, 0, by);
+  lv_obj_t* cells = plain(u.box);
+  lv_obj_set_pos(cells, PK_RX, by + 30);
+  lv_obj_set_size(cells, PK_COL, 184);
+  lv_obj_set_flex_flow(cells, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(cells, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  for (int c = 0; c < MAX_CELLS; c++) {
+    lv_obj_t* k = u.cell[c] = plain(cells);
+    lv_obj_set_size(k, PK_CELL_W, 184);
+    u.bal[c] = label(k, &lv_font_montserrat_16, C_SOLAR, LV_SYMBOL_SHUFFLE);
+    lv_obj_align(u.bal[c], LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_t* t = u.track[c] = plain(k);
+    lv_obj_set_size(t, PK_TRACK_W, PK_TRACK_H);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 22);
+    lv_obj_set_style_radius(t, 8, 0);
+    lv_obj_set_style_bg_color(t, C_BG, 0);
+    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+    lv_obj_set_style_clip_corner(t, true, 0);
+    lv_obj_set_style_border_color(t, C_INK, 0);
+    lv_obj_set_style_border_post(t, true, 0);  // the outline (lowest / highest) over the fill
+    u.cellFill[c] = plain(t);
+    lv_obj_set_size(u.cellFill[c], LV_PCT(100), 0);
+    lv_obj_align(u.cellFill[c], LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(u.cellFill[c], C_BATT, 0);
+    lv_obj_set_style_bg_opa(u.cellFill[c], LV_OPA_COVER, 0);
+    u.mv[c] = label(k, &lv_font_montserrat_18, C_INK, "-");
+    lv_obj_align(u.mv[c], LV_ALIGN_TOP_MID, 0, 22 + PK_TRACK_H + 6);
+    u.tag[c] = label(k, &lv_font_montserrat_16, C_MUTED, "");
+    lv_obj_align(u.tag[c], LV_ALIGN_TOP_MID, 0, 22 + PK_TRACK_H + 30);
+  }
+
+  lv_obj_t* col2 = plain(u.box);
+  lv_obj_set_pos(col2, PK_RX, by + 30 + 184 + 4);
+  lv_obj_set_size(col2, PK_COL, 3 * PK_ROW);
+  lv_obj_set_flex_flow(col2, LV_FLEX_FLOW_COLUMN);
+  u.tBms = factRow(col2, "BMS temperature", PK_ROW);
+  u.tCells = factRow(col2, "Cell temperatures", PK_ROW);
+  u.cyc = factRow(col2, "Cycles / health", PK_ROW, false);
+}
+
+void buildBatteries(lv_obj_t* page) {
+  pkScroll = plain(page);
+  lv_obj_set_size(pkScroll, W, BODY_H);
+  lv_obj_add_flag(pkScroll, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(pkScroll, LV_DIR_VER);  // sideways swipes still turn the page
+  lv_obj_set_scrollbar_mode(pkScroll, LV_SCROLLBAR_MODE_AUTO);
+  lv_obj_set_style_bg_color(pkScroll, C_FAINT, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(pkScroll, LV_OPA_COVER, LV_PART_SCROLLBAR);
+  lv_obj_set_style_radius(pkScroll, 3, LV_PART_SCROLLBAR);
+  (lv_obj_set_style_width)(pkScroll, px(6), LV_PART_SCROLLBAR);
+  lv_obj_set_style_pad_right(pkScroll, 10, LV_PART_SCROLLBAR);
+  lv_obj_set_style_pad_hor(pkScroll, 32, 0);
+  lv_obj_set_style_pad_top(pkScroll, 8, 0);
+  lv_obj_set_style_pad_bottom(pkScroll, 20, 0);
+  lv_obj_set_style_pad_row(pkScroll, 14, 0);
+  lv_obj_set_flex_flow(pkScroll, LV_FLEX_FLOW_COLUMN);
+
+  lv_obj_t* head = plain(pkScroll);
+  lv_obj_set_size(head, PK_W, 40);
+  label(head, &lv_font_montserrat_28, C_INK, "Batteries");
+  pkTotal = label(head, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_align(pkTotal, LV_ALIGN_RIGHT_MID, 0, 0);
+
+  // the bank: each pack's charge side by side, and how evenly they share the work
+  pkSum = tile(pkScroll, 0, 0, PK_W, PK_SUM_H);
+  lv_obj_t* row = plain(pkSum);
+  lv_obj_set_size(row, PK_IN, 80);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(row, 32, 0);
+  for (PackUi& u : pk) {
+    u.sCol = plain(row);
+    lv_obj_set_size(u.sCol, 100, 80);
+    lv_obj_set_flex_grow(u.sCol, 1);
+    u.sName = label(u.sCol, &lv_font_montserrat_18, C_MUTED, "");
+    lv_obj_set_width(u.sName, LV_PCT(70));
+    lv_label_set_long_mode(u.sName, LV_LABEL_LONG_DOT);
+    u.sPct = label(u.sCol, &lv_font_montserrat_22, C_INK, "");
+    lv_obj_align(u.sPct, LV_ALIGN_TOP_RIGHT, 0, -2);
+    lv_obj_t* bar = plain(u.sCol);
+    lv_obj_set_size(bar, LV_PCT(100), 24);
+    lv_obj_set_pos(bar, 0, 28);
+    lv_obj_set_style_radius(bar, 8, 0);
+    lv_obj_set_style_bg_color(bar, C_BG, 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_clip_corner(bar, true, 0);
+    u.sFill = plain(bar);
+    lv_obj_set_size(u.sFill, 0, LV_PCT(100));
+    lv_obj_set_style_radius(u.sFill, 8, 0);
+    lv_obj_set_style_bg_color(u.sFill, C_BATT, 0);
+    lv_obj_set_style_bg_opa(u.sFill, LV_OPA_COVER, 0);
+    u.sSub = label(u.sCol, &lv_font_montserrat_16, C_MUTED, "");
+    lv_obj_align(u.sSub, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  }
+  pkShare = label(pkSum, &lv_font_montserrat_20, C_GOOD, "");
+  lv_obj_align(pkShare, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  pkShareInfo = label(pkSum, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_align(pkShareInfo, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+
+  for (PackUi& u : pk) buildPackSection(u);
+
+  // no batteries with a BMS of their own
+  pkNone = plain(page);
+  lv_obj_set_size(pkNone, W - 160, LV_SIZE_CONTENT);
+  lv_obj_align(pkNone, LV_ALIGN_CENTER, 0, 10);
+  lv_obj_set_flex_flow(pkNone, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(pkNone, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(pkNone, 14, 0);
+  label(pkNone, &lv_font_montserrat_24, C_INK, "No batteries with their own BMS yet.");
+  lv_obj_t* why = label(pkNone, &lv_font_montserrat_20, C_MUTED,
+                        "WattCycle batteries show here once the VicTouch battery bridge\nis sending them to the GX device.");
+  lv_obj_set_width(why, W - 160);
+  lv_obj_set_style_text_align(why, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(pkNone, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void setPackCells(PackUi& u, const Pack& p) {
+  int lo, hi;
+  const bool any = packCells(p, lo, hi);
+  const int n = std::min(p.cells, MAX_CELLS);
+  // bars from 30 mV under the lowest cell to 10 mV over the highest, so small differences show
+  const float base = any ? p.cellV[lo] - 0.03f : 0, span = any ? p.cellV[hi] + 0.01f - base : 1;
+  const bool marks = any && n > 1 && hi != lo;
+  int balancing = 0;
+  for (int c = 0; c < MAX_CELLS; c++) {
+    show(u.cell[c], c < n);
+    if (c >= n) continue;
+    const float cv = p.cellV[c];
+    const bool bal = p.balancing & (1u << c);
+    balancing += bal;
+    show(u.bal[c], bal);
+    const bool mark = marks && (c == lo || c == hi);
+    if (std::isnan(cv)) {
+      lv_obj_set_height(u.cellFill[c], 0);
+      lv_label_set_text(u.mv[c], "-");
+    } else {
+      lv_obj_set_height(u.cellFill[c], (int)lroundf(PK_TRACK_H * constrain((cv - base) / span, 0.04f, 1.0f)));
+      lv_label_set_text_fmt(u.mv[c], "%ld", lroundf(cv * 1000));
+    }
+    lv_obj_set_style_border_width(u.track[c], mark ? 2 : 0, 0);
+    if (mark) lv_label_set_text(u.tag[c], c == lo ? "low" : "high");
+    else lv_label_set_text_fmt(u.tag[c], "%d", c + 1);
+    lv_obj_set_style_text_color(u.tag[c], mark ? C_INK : C_MUTED, 0);
+  }
+  char b[96] = "";
+  if (any && n > 1) {
+    const long mv = lroundf((p.cellV[hi] - p.cellV[lo]) * 1000);
+    snprintf(b, sizeof b, "Spread #%s %ld mV#", hx(mv > 50 ? C_WARN : C_INK), mv);
+  }
+  if (balancing) {
+    const size_t k = strlen(b);
+    snprintf(b + k, sizeof b - k, "%s#%s " LV_SYMBOL_SHUFFLE " balancing#", k ? "    " : "", hx(C_SOLAR));
+  }
+  lv_label_set_text(u.spread, b);
+}
+
+static void setPack(PackUi& u, const Pack& p, const Settings& s) {
+  char b[48], t[24];
+  lv_label_set_text(u.name, p.name[0] ? p.name : "Battery");
+  if (p.alarmLevel > 0) {
+    lv_label_set_text_fmt(u.bms, LV_SYMBOL_WARNING "  BMS: %s", p.alarm[0] ? p.alarm : "warning");
+    lv_obj_set_style_text_color(u.bms, p.alarmLevel >= 2 ? C_BAD : C_WARN, 0);
+  } else {
+    lv_label_set_text(u.bms, LV_SYMBOL_OK "  No warnings");
+    lv_obj_set_style_text_color(u.bms, C_GOOD, 0);
+  }
+
+  // how full
+  const bool low = !std::isnan(p.soc) && p.soc <= s.lowSoc;
+  const lv_color_t bc = low ? C_WARN : C_BATT;
+  const lv_color_t edge = low ? lv_color_mix(C_WARN, C_FAINT, 110) : C_FAINT;
+  const int soc = std::isnan(p.soc) ? 0 : (int)lroundf(constrain(p.soc, 0.0f, 100.0f));
+  const int fw = soc <= 0 ? 0 : std::max(16, PK_BAT_IN * soc / 100);
+  lv_obj_set_width(u.fill, fw);
+  lv_obj_set_style_bg_color(u.fill, bc, 0);
+  lv_obj_set_style_border_color(u.body, edge, 0);
+  lv_obj_set_style_bg_color(u.cap, edge, 0);
+  if (std::isnan(p.soc)) lv_label_set_text(u.pct, DASH);
+  else lv_label_set_text_fmt(u.pct, "%d", soc);
+  lv_obj_set_style_text_color(u.pct, low ? C_WARN : C_INK, 0);
+  const bool charging = p.a > 0.3f, discharging = p.a < -0.3f;  // false when NAN
+  if (charging) {
+    show(u.bolt, true);
+    const bool inside = fw >= 60;
+    lv_obj_set_style_text_color(u.bolt, inside ? C_BG : bc, 0);
+    lv_obj_align_to(u.bolt, u.fill, inside ? LV_ALIGN_CENTER : LV_ALIGN_OUT_RIGHT_MID, inside ? 0 : 12, 0);
+  } else {
+    show(u.bolt, false);
+  }
+  lv_label_set_text(u.state, charging ? "Charging" : discharging ? "Discharging" : std::isnan(p.a) ? "" : soc >= 99 ? "Full" : "Idle");
+  lv_obj_set_style_text_color(u.state, bc, 0);
+
+  // the numbers
+  if (std::isnan(p.v)) lv_label_set_text(u.v, "-");
+  else lv_label_set_text_fmt(u.v, "%.2f V", p.v);
+  if (std::isnan(p.a)) lv_label_set_text(u.a, "-");
+  else lv_label_set_text_fmt(u.a, "%+.1f A", p.a);
+  lv_obj_set_style_text_color(u.a, charging ? C_GOOD : discharging ? C_ACIN : C_INK, 0);
+  if (std::isnan(p.v) || std::isnan(p.a)) {
+    lv_label_set_text(u.w, "-");
+  } else {
+    const float kw = p.v * p.a / 1000;
+    fmtPowerUnit(b, sizeof b, kw);
+    lv_label_set_text_fmt(u.w, "%s%s", discharging ? "-" : "", b);
+  }
+  if (std::isnan(p.remainAh)) lv_label_set_text(u.ah, "-");
+  else if (std::isnan(p.fullAh) || p.fullAh <= 0) lv_label_set_text_fmt(u.ah, "%.0f Ah", p.remainAh);
+  else lv_label_set_text_fmt(u.ah, "%.0f Ah  #%s of %.0f Ah#", p.remainAh, hx(C_MUTED), p.fullAh);
+  if (discharging && duration(t, sizeof t, p.ttgMin)) lv_label_set_text(u.ttg, t);
+  else lv_label_set_text(u.ttg, charging ? "charging" : "-");
+
+  // temperatures, cycles and health
+  fmtTemp(t, sizeof t, p.mosC, s.celsius);
+  lv_label_set_text(u.tBms, t);
+  b[0] = 0;
+  for (float c : p.cellC) {
+    if (std::isnan(c)) continue;
+    fmtTemp(t, sizeof t, c, s.celsius);
+    const size_t k = strlen(b);
+    snprintf(b + k, sizeof b - k, "%s%s", k ? "  /  " : "", t);
+  }
+  lv_label_set_text(u.tCells, b[0] ? b : "-");
+  if (p.cycles >= 0 && !std::isnan(p.soh)) lv_label_set_text_fmt(u.cyc, "%d  /  %.0f%%", p.cycles, p.soh);
+  else if (p.cycles >= 0) lv_label_set_text_fmt(u.cyc, "%d  /  -", p.cycles);
+  else if (!std::isnan(p.soh)) lv_label_set_text_fmt(u.cyc, "-  /  %.0f%%", p.soh);
+  else lv_label_set_text(u.cyc, "-");
+  setPackCells(u, p);
+}
+
+void updateBatteries(const Live& l, const Settings& s) {
+  const bool ok = fresh(l);
+  const int n = ok ? std::min(l.nPacks, MAX_PACKS) : 0;
+  show(pkNone, ok && n == 0);
+  show(pkSum, n > 0);
+  lv_obj_set_height(pkSum, n > 1 ? PK_SUM_H : PK_SUM_H - 34);  // one pack: no sharing line
+  float full = 0;
+  bool fullKnown = n > 0;
+  for (int i = 0; i < MAX_PACKS; i++) {
+    PackUi& u = pk[i];
+    show(u.box, i < n);
+    show(u.sCol, i < n);
+    if (i >= n) continue;
+    const Pack& p = l.packs[i];
+    setPack(u, p, s);
+    if (std::isnan(p.fullAh)) fullKnown = false;
+    else full += p.fullAh;
+    // the summary
+    lv_label_set_text(u.sName, p.name[0] ? p.name : "Battery");
+    const bool low = !std::isnan(p.soc) && p.soc <= s.lowSoc;
+    if (std::isnan(p.soc)) {
+      lv_label_set_text(u.sPct, "-");
+      lv_obj_set_width(u.sFill, 0);
+    } else {
+      const int soc = (int)lroundf(constrain(p.soc, 0.0f, 100.0f));
+      lv_label_set_text_fmt(u.sPct, "%d%%", soc);
+      lv_obj_set_width(u.sFill, LV_PCT(soc));
+    }
+    lv_obj_set_style_bg_color(u.sFill, low ? C_WARN : C_BATT, 0);
+    lv_obj_set_style_text_color(u.sPct, low ? C_WARN : C_INK, 0);
+    if (!std::isnan(p.v) && !std::isnan(p.a)) lv_label_set_text_fmt(u.sSub, "%.2f V   %+.1f A", p.v, p.a);
+    else if (!std::isnan(p.v)) lv_label_set_text_fmt(u.sSub, "%.2f V", p.v);
+    else lv_label_set_text(u.sSub, "");
+  }
+  if (n == 0) lv_label_set_text(pkTotal, "");
+  else if (fullKnown) lv_label_set_text_fmt(pkTotal, n > 1 ? "%d in parallel,  %.0f Ah" : "%d battery,  %.0f Ah", n, full);
+  else lv_label_set_text_fmt(pkTotal, n > 1 ? "%d in parallel" : "%d battery", n);
+
+  // do the parallel packs share the work evenly?
+  const PackSharing sh = packSharing(l);
+  if (n < 2) {
+    lv_label_set_text(pkShare, "");
+    lv_label_set_text(pkShareInfo, "");
+  } else if (!sh.have) {
+    lv_label_set_text(pkShare, "Waiting for each battery's current");
+    lv_obj_set_style_text_color(pkShare, C_MUTED, 0);
+    lv_label_set_text(pkShareInfo, "");
+  } else {
+    lv_label_set_text_fmt(pkShare, "%s  %s", sh.level ? LV_SYMBOL_WARNING : LV_SYMBOL_OK, sh.text);
+    lv_obj_set_style_text_color(pkShare, sh.level ? C_WARN : C_GOOD, 0);
+    char b[64];
+    if (std::isnan(sh.dSoc)) snprintf(b, sizeof b, "%.2f V apart", sh.dV);
+    else snprintf(b, sizeof b, "%.2f V apart,  %.0f%% apart in charge", sh.dV, sh.dSoc);
+    lv_label_set_text(pkShareInfo, b);
+  }
+#ifdef GC_SIM  // SIM_SCROLL=<px>: the preview shows the page scrolled down
+  if (getenv("SIM_SCROLL")) {
+    lv_obj_update_layout(pkScroll);
+    (lv_obj_scroll_to_y)(pkScroll, px(atoi(getenv("SIM_SCROLL"))), LV_ANIM_OFF);
+  }
+#endif
 }
 
 // ============================================================================

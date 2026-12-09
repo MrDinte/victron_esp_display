@@ -10,9 +10,13 @@ set(PROJECT_VER "${CMAKE_MATCH_1}")
 # whose project name differs from its own, so a 7" never installs the round screen's
 # firmware or the other way round.
 if(NOT DEFINED GC_BOARD)
-  set(GC_BOARD "7b" CACHE STRING "screen: 7b, 43, 40 or knob18")
+  set(GC_BOARD "7b" CACHE STRING "screen: 7b, 43, 40, knob18, or bridge (battery bridge, no screen)")
 endif()
-if(GC_BOARD STREQUAL "knob18")
+if(GC_BOARD STREQUAL "bridge")
+  # the WattCycle battery bridge: an ESP32-S3 dev board (N16R8) with no screen
+  set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.bridge")
+  set(GC_PROJECT victouch-bridge)
+elseif(GC_BOARD STREQUAL "knob18")
   set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.knob18")
   set(GC_PROJECT victouch-knob18)
 elseif(GC_BOARD STREQUAL "43")

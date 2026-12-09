@@ -51,7 +51,7 @@ jobs:
         run: |
           pio pkg install
           pio run -e waveshare_7b -t idedata > /dev/null
-          ENVS="waveshare_7b waveshare_43 es3c40p knob18"
+          ENVS="waveshare_7b waveshare_43 es3c40p knob18 bridge"
           for e in $ENVS; do (pio run -e $e > build-$e.log 2>&1; echo $? > build-$e.rc) & done
           wait
           fail=0
@@ -61,8 +61,9 @@ jobs:
           done
           exit $fail
 
-      - name: Check the PC preview builds
+      - name: Check the PC preview builds and the WattCycle frame decoding
         run: |
+          sh tools/test_wattcycle.sh
           sh sim/build.sh
           BOARD=knob18 sh sim/build.sh
           BOARD=40 sh sim/build.sh

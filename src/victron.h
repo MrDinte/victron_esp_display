@@ -63,6 +63,8 @@ class Store {
   Entry* e;
   int cap, used = 0;
   int find(const char* key) const;
+  /** Live::packs from the battery services that are single packs with their own BMS. */
+  void composePacks(Live& o) const;
   /** Instance numbers seen for a service, e.g. all "solarcharger/<n>/...". */
   int instances(const char* service, int* out, int max) const;
   float numOf(const char* service, int inst, const char* path) const;
@@ -78,5 +80,7 @@ extern const char* const TOPICS[];
 
 /** Simulated system for demo mode: a caravan or boat with solar, shore power, tanks. */
 void demoFill(Live& out);
+/** Demo mode: two WattCycle packs that follow out.soc and out.battA. */
+void demoPacks(Live& out);
 /** Demo mode: switch one of the made-up switches. */
 void demoSwitch(const char* path, float value);

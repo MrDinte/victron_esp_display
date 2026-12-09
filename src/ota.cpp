@@ -26,7 +26,9 @@ static const char* TAG = "ota";
 namespace ota {
 
 // Each screen has its own update file, so it is only ever offered firmware built for it.
-#ifdef GC_KNOB18
+#ifdef GC_BRIDGE
+const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/bridge/ota.json";
+#elif defined(GC_KNOB18)
 const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/knob18/ota.json";
 #elif defined(GC_40)
 const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/40/ota.json";
