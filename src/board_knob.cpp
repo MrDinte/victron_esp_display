@@ -356,11 +356,15 @@ static void touchBegin() {
   gpio_set_level(PIN_TOUCH_RST, 0);
   vTaskDelay(pdMS_TO_TICKS(10));
   gpio_set_level(PIN_TOUCH_RST, 1);
-  vTaskDelay(pdMS_TO_TICKS(60));
+  vTaskDelay(pdMS_TO_TICKS(150));  // the CST816D needs 100 ms after reset before it answers
   // normal mode, and stay awake (otherwise it sleeps and stops answering between touches)
   const uint8_t normal[2] = {0x00, 0x00}, awake[2] = {0xFE, 0x01};
-  i2c_master_write_to_device(I2C_PORT, TOUCH_ADDR, normal, 2, pdMS_TO_TICKS(20));
-  i2c_master_write_to_device(I2C_PORT, TOUCH_ADDR, awake, 2, pdMS_TO_TICKS(20));
+  for (int i = 0; i < 3; i++) {
+    if (i2c_master_write_to_device(I2C_PORT, TOUCH_ADDR, normal, 2, pdMS_TO_TICKS(20)) == ESP_OK &&
+        i2c_master_write_to_device(I2C_PORT, TOUCH_ADDR, awake, 2, pdMS_TO_TICKS(20)) == ESP_OK)
+      break;
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
   uint8_t id = 0;
   touch_ok = touchRead(0xA7, &id, 1);
   ESP_LOGI(TAG, "touch: %s (chip id 0x%02x)", touch_ok ? "found" : "not answering", id);

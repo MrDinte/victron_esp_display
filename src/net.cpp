@@ -1206,7 +1206,8 @@ void begin() {
   load();
   setenv("TZ", S.tz.c_str(), 1);
   tzset();
-  board::setBrightness(S.brightness);
+  // the backlight stays off until the first frame (main.cpp): Wi-Fi starting with the
+  // backlight at full is the biggest current spike, too much for a weak battery or supply
 
   esp_netif_init();
   esp_event_loop_create_default();
