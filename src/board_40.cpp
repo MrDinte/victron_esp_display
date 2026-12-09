@@ -38,8 +38,11 @@ static constexpr gpio_num_t PIN_SDA = GPIO_NUM_16, PIN_SCL = GPIO_NUM_15;
 static constexpr gpio_num_t PIN_TOUCH_RST = GPIO_NUM_18;  // active low (INT is GPIO 17, not used: polled)
 static constexpr uint8_t TOUCH_ADDR = 0x38;               // FT6336U
 
-// Landscape: MV + MX + BGR (the vendor's direction 1). 0xA8 is the same turned 180 degrees.
-static constexpr uint8_t MADCTL = 0x68;
+// Landscape: MV + BGR. This board's glass is mirrored against LCDwiki's generic ST7796 code: their
+// direction 1 (0x68, used in 0.5.0) showed everything mirrored (owner, 2026-12-09). Upright portrait
+// here is MX (0x48), so landscape is MV (0x28), or MV + MX + MY (0xE8) for the other way up
+// (then flip both touch axes too).
+static constexpr uint8_t MADCTL = 0x28;
 
 static constexpr size_t MAX_PIXELS = SCREEN_W * 40;  // main.cpp draws 30 lines at a time
 
@@ -195,7 +198,8 @@ bool touch(uint16_t* x, uint16_t* y) {
   const int n = d[0] & 0x0F;
   if (n == 0 || n > 2) return false;
   // The touch panel reports portrait coordinates (320 wide, 480 high). The picture is turned
-  // with MADCTL 0x68 (MV + MX): landscape x = touch y, landscape y = 319 - touch x.
+  // with MADCTL 0x28 (MV): landscape x = touch y, landscape y = 319 - touch x. (On 0.5.0's 0x68 the
+  // picture was mirrored top to bottom against this, so taps missed the buttons but swipes worked.)
   const int tx = ((d[1] & 0x0F) << 8) | d[2], ty = ((d[3] & 0x0F) << 8) | d[4];
   int lx = ty, ly = (SCREEN_H - 1) - tx;
   lx = lx < 0 ? 0 : lx >= SCREEN_W ? SCREEN_W - 1 : lx;

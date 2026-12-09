@@ -16,11 +16,12 @@ the inverter/charger, loads, tanks and temperatures.
   Added in 0.5.0 (2026-12-09) at the owner's request; it **replaces the 4.3" in the builds and installer**
   (the GC_43 code is kept but no env builds it). Driver `src/board_40.cpp`:
   - ST7796S over SPI2 at 40 MHz: SCLK 12, MOSI 11, CS 10, DC 46, no reset pin (EN). Init sequence from LCDwiki's
-    `ST7796_Init`. MADCTL 0x68 (landscape). Backlight GPIO45 PWM (LEDC ch 1, timer 3), high = on.
+    `ST7796_Init`. MADCTL 0x28 (landscape; 0.5.0's 0x68, LCDwiki's direction 1, showed everything mirrored and
+    taps missed while swipes worked: this glass is mirrored against LCDwiki's generic code). Backlight GPIO45 PWM (LEDC ch 1, timer 3), high = on.
   - FT6336U touch at I2C 0x38: SDA 16, SCL 15, RST 18, INT 17. Mapping `x = ty`, `y = 319 - tx`.
   - Battery ADC GPIO9 (ADC1_CH8) x2 divider. 16 MB QIO flash, 8 MB octal PSRAM. Native USB only.
-  - **Not yet tested on the real board**: if the picture is upside down try MADCTL 0xA8 (and flip the touch
-    mapping); mirrored: toggle MX/MY; touches off: adjust the mapping in `touch()`.
+  - First real test 2026-12-09 (0.5.0: installs, Wi-Fi setup page, swipes work, picture mirrored). If 0.5.1's
+    picture is upside down use MADCTL 0xE8 and flip both touch axes; touches off: adjust the mapping in `touch()`.
   - UI: the **knob's round pages** (`ui_round.cpp`) scaled by 8/9 (`ui_scale.h` with `SCALE_NUM/DEN`), i.e. a
     320x320 square in the middle, plus 80 px tap arrows at the sides that turn the page (no knob). Fonts are
     swapped one size down (Montserrat 12/36 turned on, eh_num_68/50 made for it).
