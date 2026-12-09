@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "data.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_tls_errors.h"
@@ -33,6 +34,7 @@ static uint32_t lastMsgMs = 0, lastDataMs = 0;
 static std::atomic<bool> subscribed{false};
 static std::atomic<bool> viaVrm{false};  // this connection goes through VRM
 static std::atomic<uint32_t> subscribedMs{0};
+static uint32_t retryAtMs = 0;  // the client couldn't start (no memory): try again at this time
 static std::string where;                // "192.168.1.20" or "VRM", for the status text
 static uint32_t lastKeepaliveMs = 0, lastFullMs = 0;
 static int perSecond[60];                // messages in each of the last 60 seconds
@@ -230,6 +232,7 @@ static void stopClient() {
 
 static void startClient(const Settings& s) {
   stopClient();
+  retryAtMs = 0;
   {
     std::lock_guard<std::mutex> g(lock);
     if (store) store->clear();
@@ -282,7 +285,19 @@ static void startClient(const Settings& s) {
     return;
   }
   esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, onEvent, nullptr);
-  esp_mqtt_client_start(client);
+  if (esp_mqtt_client_start(client) != ESP_OK) {
+    // its task couldn't get a stack in internal RAM: say so (it used to sit on "connecting..." for ever)
+    char b[120];
+    snprintf(b, sizeof b, "Not enough memory to start the link to %s (%u KB free). Trying again...", where.c_str(),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024));
+    setError(b);
+    setStatus(b);
+    ESP_LOGE(TAG, "%s", b);
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+    retryAtMs = millis() + 15000;
+    return;
+  }
   setStatus("connecting to " + where + "...");
   ESP_LOGI(TAG, "connecting to %s:%u", host.c_str(), (unsigned)c.broker.address.port);
 }
@@ -332,6 +347,10 @@ static void task(void*) {
         clearLive(l);
         liveSet(l);
       }
+    }
+    if (!client && retryAtMs && now >= retryAtMs && wifi) {
+      retryAtMs = 0;
+      startClient(s);
     }
 
     // keep the GX publishing: every 25 s, and everything again every 10 minutes
