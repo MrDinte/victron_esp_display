@@ -143,8 +143,17 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
             setError("VRM's server failed the certificate check, so the log-in wasn't sent.");
           else if (e->esp_tls_last_esp_err == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME)
             setError("Can't find VRM's server: is this Wi-Fi connected to the internet?");
-          else
-            setError("Can't reach VRM's server: is this Wi-Fi on the internet? (Some networks block port 8883.)");
+          else if (e->esp_tls_last_esp_err == ESP_ERR_MBEDTLS_SSL_SETUP_FAILED || e->esp_tls_stack_err == -0x7F00 /* SSL alloc failed */ ||
+                   e->esp_tls_last_esp_err == ESP_ERR_NO_MEM)
+            setError("Not enough memory for the secure link to VRM. Restart the screen; if it keeps happening, tell the developer.");
+          else {
+            // say which error (codes first: Live.error holds 120 characters), so a screen that can't
+            // reach VRM while another one can be diagnosed
+            char b[120];
+            snprintf(b, sizeof b, "Can't reach VRM (tls %x/%d, sock %d): is this Wi-Fi on the internet? Some block port 8883.",
+                     (unsigned)e->esp_tls_last_esp_err, e->esp_tls_stack_err, e->esp_transport_sock_errno);
+            setError(b);
+          }
         }
         break;
       }

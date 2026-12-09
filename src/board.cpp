@@ -90,8 +90,12 @@ static void expPin(uint8_t pin, bool high) {
 void setBrightness(uint8_t percent) {
   if (percent > 100) percent = 100;
 #ifndef GC_43  // the 4.3" backlight can only be switched on or off
-  const uint8_t duty = (uint8_t)((percent > 97 ? 97 : percent) * 255 / 100);
-  expWrite(REG_PWM, duty);
+  // The 7B's PWM is inverted: a higher duty is DARKER (Waveshare's own slider demo writes 100 - value,
+  // and caps it at 97 so the screen never goes fully dark). Before 0.5.2 this wrote the percent
+  // straight, so the screen was very dim at 80 % and "brightness doesn't work" (owner, 2026-12-09).
+  uint8_t dark = (uint8_t)(100 - percent);
+  if (dark > 97) dark = 97;
+  expWrite(REG_PWM, (uint8_t)(dark * 255 / 100));
 #endif
   expPin(EXIO_BACKLIGHT, percent > 0);
 }
