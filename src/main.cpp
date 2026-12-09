@@ -12,6 +12,7 @@
 #include "data.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -116,8 +117,14 @@ static void uiTask(void*) {
   lastTouchMs = millis();
   int shownBrightness = -1;
 
+  // If this task ever hangs, restart instead of sitting there with a dark, dead screen (the
+  // knob did that while asleep: touch and the knob both go through this loop). The next start
+  // says "it froze (watchdog)" on the screen.
+  esp_task_wdt_add(nullptr);
+
   uint32_t lastUi = 0;
   for (;;) {
+    esp_task_wdt_reset();
     const uint32_t wait = lv_timer_handler();
     // Turning the knob changes page; like a touch, it also wakes a dimmed screen (that first turn only wakes it).
     if (const int turns = board::knobTurns()) {

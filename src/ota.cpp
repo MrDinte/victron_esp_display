@@ -27,11 +27,11 @@ namespace ota {
 
 // Each screen has its own update file, so it is only ever offered firmware built for it.
 #ifdef GC_KNOB18
-const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/knob18/ota.json";
+const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/knob18/ota.json";
 #elif defined(GC_43)
-const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/43/ota.json";
+const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/43/ota.json";
 #else
-const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_touch_esp32_s3/firmware/ota.json";
+const char* const DEFAULT_URL = "https://mrdinte.github.io/victron_esp_display/firmware/ota.json";
 #endif
 
 static std::mutex lock;
@@ -206,7 +206,8 @@ static std::string jsonString(const std::string& body, const char* key) {
 
 static std::string updateUrl() {
   const std::string u = net::settings().updateUrl;
-  return u.empty() ? DEFAULT_URL : u;
+  // the repository was renamed (2026-12-09) and Pages doesn't follow: a typed old address gets the normal one
+  return u.empty() || u.find("/victron_touch_esp32_s3/") != std::string::npos ? DEFAULT_URL : u;
 }
 
 static esp_err_t lastOpenErr = ESP_OK;

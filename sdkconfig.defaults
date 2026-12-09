@@ -45,3 +45,10 @@ CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=n
 # The screen's draw and bounce buffers fill most of the internal RAM, so let
 # TLS use PSRAM; otherwise secure connections can fail for lack of memory.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# Restart (and say "it froze") if the UI task hangs; it subscribes itself (main.cpp).
+# Idle tasks aren't watched, so a long flash erase can't trip it.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 is not set

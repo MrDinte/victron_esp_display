@@ -151,6 +151,10 @@ sim/render_round.sh                     # knob
 
 ## OTA signing
 
+- **The repository was renamed** by the owner on 2026-12-09: `victron_touch_esp32_s3` -> `victron_esp_display`.
+  GitHub Pages doesn't redirect, so the old update address (in 0.4.1 and older) went 404 and those screens
+  can't see updates: they need one USB install of 0.4.2+ (or the new address typed on the phone page).
+
 - VicTouch has **its own key pair** (made 2026-12-08, session 2; it no longer shares GridCheck's,
   because the owner had no copy of the GridCheck private key). The public half is in
   `src/signing_pub.h` and `keys/signing_pub.pem`. The private key `keys/signing_key.pem` is
@@ -160,7 +164,7 @@ sim/render_round.sh                     # knob
 - CI signs with the repo secret `SIGNING_KEY` (the PEM text).
 - The app's project name must match (`victouch` / `victouch-knob18`) and the
   version must be newer, or the update is refused. Rollback is enabled.
-- OTA URLs: `https://mrdinte.github.io/victron_touch_esp32_s3/firmware/ota.json` (7"),
+- OTA URLs: `https://mrdinte.github.io/victron_esp_display/firmware/ota.json` (7"),
   `.../firmware/43/ota.json` (4.3") and `.../firmware/knob18/ota.json` (knob).
 
 ## Gotchas
@@ -169,6 +173,12 @@ sim/render_round.sh                     # knob
   0.3.0-0.4.0 restarted the knob as soon as Wi-Fi came up (victron task, 6 KB stack, frame 3.9 KB), and
   every OTA to those versions rolled back ("update looping"). Use `clearLive()` and static/heap copies; the
   victron task has 8 KB. Check frames with `-fstack-usage` (compile_commands.json in `.pio/build/<env>`).
+- **The UI task has a watchdog** (0.4.2): it subscribes itself (`esp_task_wdt_add`), and `CONFIG_ESP_TASK_WDT_PANIC=y`
+  with a 20 s timeout and idle tasks not watched (`sdkconfig.defaults*`). `LV_ASSERT_HANDLER` is `abort()`. Before, a hung
+  UI loop sat there for good: owner (2026-12-09) "when the device goes to sleep neither the button or touching the screen
+  wakes it", knob on battery at over 80 %, only plugging in USB brought it back. Cause not pinned down yet; after a
+  watchdog restart the screen says "it froze (watchdog)". The knob's side "button" is a hardware power switch on the
+  bottom board (the S3 can't read it). `sdkconfig.<env>` files are generated from the defaults and not committed.
 - Internal RAM is tight on the 7" (RGB panel frame buffers). Big buffers go to PSRAM
   (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`). The MQTT store is in PSRAM.
 - The eh_num_* fonts contain digits, `.`, `-`, `%`, `:`, en dash and a few letters only.
@@ -198,7 +208,7 @@ Done:
 - [x] CMake names `victouch` / `victouch-knob18` (0.1.0 first release; 0.2.0 adds VRM; 0.2.1 slower Change Wi-Fi, stops retrying lost Wi-Fi after 2 goes; 0.2.2 change Wi-Fi on the knob screen itself; 0.3.0 knob: Venus OS-style Now gauges, Controls page with relays, Sensors page; 0.3.1 screen sleeps (backlight off) after 10 min, both screens; 0.3.2 hourly update checks, red dot on the knob; 0.4.0 the knob's
   Controls, Sensors, Now gauges and on-screen Wi-Fi picker on the 7" and 4.3", first 4.3" release; 0.4.1 fixes the
   knob restarting once Wi-Fi came up (victron task stack overflow, see Gotchas), slower knob page turning, Venus-style
-  7"/4.3" Now page, centred tank bars, update failures explained on screen), MicroLink/Tailscale removed
+  7"/4.3" Now page, centred tank bars, update failures explained on screen; 0.4.2 UI watchdog: the knob stayed dark and dead after sleeping, battery full, see Gotchas), MicroLink/Tailscale removed
 - [x] PC preview (`sim/`) with Victron scenes; screenshots checked and fixed
 - [x] VRM connection mode (local or "From anywhere, through VRM"), TLS with Victron's CA; preview: `SIM_VRM=1`
 - [x] `tools/package.sh`, install page `docs/index.html`, `.github/workflows/build.yml`
@@ -207,7 +217,7 @@ Done:
 ## Next steps
 
 1. Done: merged to `main` (MrDinte/victron_touch_esp32_s3#1, 2026-12-08). Pages source is GitHub Actions.
-   The install page is live at https://mrdinte.github.io/victron_touch_esp32_s3/ with 0.1.0 for both
+   The install page is live at https://mrdinte.github.io/victron_esp_display/ with 0.1.0 for both
    screens; both published app files were checked with `tools/sign.py verify` against the new key.
 2. Everything lives on `main`. The old `claude/keen-mayer-pk0hy0` branch is fully merged; the session
    wasn't allowed to delete it, so the owner deletes it on GitHub (Branches page). Release = raise `EH_VERSION`, then merge to `main`.

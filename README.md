@@ -58,7 +58,7 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
      MQTT access on. It then streams its live data to VRM while the screen is on, which uses
      mobile data in a van or boat.
 2. **Install the firmware over USB** from the install page:
-   **https://mrdinte.github.io/victron_touch_esp32_s3/** (use Chrome or Edge on a computer).
+   **https://mrdinte.github.io/victron_esp_display/** (use Chrome or Edge on a computer).
 3. **Set it up from your phone:**
    - Join the Wi-Fi **VicTouch-Setup** (the 7" and 4.3" show a QR code for it). The settings page
      opens; if not, go to http://192.168.4.1.
