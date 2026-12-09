@@ -3,6 +3,7 @@
 #   sh sim/build.sh && sh sim/render.sh                         7" screen  -> build/render
 #   BOARD=knob18 sh sim/build.sh && sh sim/render_round.sh      1.8" round -> build/render_round
 #   BOARD=43 sh sim/build.sh && sh sim/render43.sh              4.3"       -> build/render43
+#   BOARD=40 sh sim/build.sh && sh sim/render40.sh              4" ES3C40P -> build/render40
 set -e
 cd "$(dirname "$0")"
 LV=../.pio/libdeps/waveshare_7b/lvgl
@@ -26,6 +27,10 @@ if [ "$BOARD" = knob18 ]; then
   FLAGS="$FLAGS -DGC_KNOB18"
   UI="ui_round"
   OUT=build/render_round
+elif [ "$BOARD" = 40 ]; then
+  FLAGS="$FLAGS -DGC_40"
+  UI="ui_round"
+  OUT=build/render40
 elif [ "$BOARD" = 43 ]; then
   FLAGS="$FLAGS -DGC_43"
   UI="ui ui_pages ui_wifi"

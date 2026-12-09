@@ -4,6 +4,8 @@
 // humidity, Bluetooth ones too), Today, Settings, This screen and Connection. Turn the knob
 // (or swipe) to change page; the edge ring shows the battery charge on the Battery page and
 // solar against yesterday on the Solar page.
+// The 4" ES3C40P (GC_40, 480x320) shows these same pages scaled by 8/9 into a 320x320 square
+// in the middle (ui_scale.h), with page arrows left and right in place of the knob.
 #include <cstdarg>
 #include <ctime>
 #include <string>
@@ -13,6 +15,7 @@
 #include "ui.h"
 #include "ui_common.h"
 #include "victron.h"
+#include "ui_scale.h"  // last: scales these 360x360 pages for the 4" (no change on the knob)
 
 #ifndef EH_VERSION
 #define EH_VERSION "0.0.0"
@@ -20,7 +23,7 @@
 
 namespace ui {
 
-static constexpr int S = board::SCREEN_W;  // 360
+static constexpr int S = 360;  // the pages' size in design pixels (the knob's screen; 320 real on the 4")
 static constexpr int C = S / 2;            // centre
 enum { P_NOW, P_CTRL, P_BATT, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
 
@@ -896,7 +899,7 @@ static void showTyped() {
     shown = cut ? "..." + tail : tail;
     lv_point_t sz;
     lv_txt_get_size(&sz, shown.c_str(), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (sz.x <= 226 || tail.size() <= 1) break;
+    if (sz.x <= ui::px(226) || tail.size() <= 1) break;  // sz is in real pixels
     tail.erase(0, 1);
   }
   lv_label_set_text(keyText, shown.c_str());
@@ -1161,11 +1164,45 @@ void simWifiPicker(int view, int page, const char* picked, const char* typed) {
 // ---- build ---------------------------------------------------------------------
 static void onScroll(lv_event_t*) { page = lv_obj_get_index(lv_tileview_get_tile_act(tiles)); }
 
+#ifdef GC_40
+// The 4" has no knob: an arrow down each side turns the page (swiping works too).
+static void sideArrow(lv_obj_t* screen, bool next) {
+  lv_obj_t* b = lv_btn_create(screen);
+  const int w = (board::SCREEN_W - board::SCREEN_H) / 2;  // 80 real pixels each side
+  (lv_obj_set_size)(b, w, board::SCREEN_H);
+  (lv_obj_set_pos)(b, next ? board::SCREEN_W - w : 0, 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+  (lv_obj_set_style_shadow_width)(b, 0, 0);
+  (lv_obj_set_style_radius)(b, 0, 0);
+  lv_obj_set_style_bg_color(b, C_TILE, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, next ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
+  (lv_obj_set_style_text_font)(l, &(lv_font_montserrat_28), 0);
+  lv_obj_set_style_text_color(l, C_FAINT, 0);
+  lv_obj_center(l);
+  lv_obj_add_event_cb(
+      b, [](lv_event_t* e) { knob(lv_event_get_user_data(e) ? 1 : -1); }, LV_EVENT_CLICKED, (void*)(intptr_t)next);
+}
+#endif
+
 void create() {
-  lv_obj_t* scr = lv_scr_act();
-  lv_obj_set_style_bg_color(scr, C_BG, 0);
-  lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+  lv_obj_t* screen = lv_scr_act();
+  lv_obj_set_style_bg_color(screen, C_BG, 0);
+  lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+#ifdef GC_40
+  // the round pages go in a square in the middle; the arrows take the sides
+  sideArrow(screen, false);
+  sideArrow(screen, true);
+  lv_obj_t* scr = lv_obj_create(screen);
+  lv_obj_remove_style_all(scr);
+  lv_obj_set_size(scr, S, S);
+  lv_obj_center(scr);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+#else
+  lv_obj_t* scr = screen;
+#endif
   // edge ring: battery charge (solar against yesterday on the Solar page)
   ring = lv_arc_create(scr);
   lv_obj_set_size(ring, S - 8, S - 8);

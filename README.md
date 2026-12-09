@@ -1,10 +1,10 @@
-# VicTouch: a Victron dashboard for Waveshare ESP32-S3 screens
+# VicTouch: a Victron dashboard for ESP32-S3 screens
 
 A touch-screen dashboard for a Victron system: a campervan, caravan, boat, or an
-off-grid or home system. It runs on three Waveshare screens:
+off-grid or home system. It runs on three ESP32-S3 screens:
 
 - **7"**: [ESP32-S3-Touch-LCD-7B](https://www.waveshare.com/esp32-s3-touch-lcd-7b.htm) (1024×600, touch)
-- **4.3"**: [ESP32-S3-Touch-LCD-4.3](https://www.waveshare.com/esp32-s3-touch-lcd-4.3.htm) (800×480, touch; the 7" pages, scaled. Its backlight can't be dimmed, only switched off)
+- **4"**: [LCDwiki ES3C40P](https://lcdwizard.com/boards/lcdwiki-es3c40p) (480×320 ST7796 SPI, touch; sold as "es3c40p-ns". The round screen's pages, with arrows at the sides to turn them)
 - **Round knob**: [ESP32-S3-Knob-Touch-LCD-1.8](https://www.waveshare.com/esp32-s3-knob-touch-lcd-1.8.htm) (360×360, touch and a rotary knob; also the black-case 1.8B)
 
 It reads your **GX device** (Cerbo GX, Ekrano GX, Venus GX, or a Raspberry Pi running
@@ -16,7 +16,7 @@ Venus OS) over **MQTT**, in one of two ways:
 
 ![7-inch screen](docs/images/screen-7b.png)
 
-![4.3-inch screen](docs/images/screen-43.png)
+![4-inch screen](docs/images/screen-40.png)
 
 ![Round knob screen](docs/images/screen-knob18.png)
 
@@ -31,7 +31,7 @@ Venus OS) over **MQTT**, in one of two ways:
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks**: fresh/grey/black water, fuel, LPG
 - **Sensors**: a round gauge per temperature sensor (Bluetooth ones such as Ruuvi too), with humidity and air pressure
-- **Today** and **History** (7" and 4.3"): energy in and out today, the last 24 hours, and 7 or 30 days
+- **Today** (all screens) and **History** (7"): energy in and out today, the last 24 hours, and 7 or 30 days
 - **Settings**: colours, theme, dimming, firmware updates, and changing Wi-Fi on the screen itself
   (a list of networks and a keyboard, no phone needed)
 
@@ -60,7 +60,7 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
 2. **Install the firmware over USB** from the install page:
    **https://mrdinte.github.io/victron_esp_display/** (use Chrome or Edge on a computer).
 3. **Set it up from your phone:**
-   - Join the Wi-Fi **VicTouch-Setup** (the 7" and 4.3" show a QR code for it). The settings page
+   - Join the Wi-Fi **VicTouch-Setup** (the screens show a QR code for it). The settings page
      opens; if not, go to http://192.168.4.1.
    - Choose your Wi-Fi, enter the GX device's IP address and Save. The screen finds the
      GX device by itself.
@@ -84,7 +84,7 @@ the project's key. If a new version fails to start, the screen rolls back to the
   pio run -e waveshare_7b
   ```
   ```bash
-  pio run -e waveshare_43
+  pio run -e es3c40p
   ```
   ```bash
   pio run -e knob18
@@ -94,7 +94,7 @@ the project's key. If a new version fails to start, the screen rolls back to the
   sh sim/build.sh && sh sim/render.sh
   ```
   ```bash
-  BOARD=43 sh sim/build.sh && sh sim/render43.sh
+  BOARD=40 sh sim/build.sh && sh sim/render40.sh
   ```
   ```bash
   BOARD=knob18 sh sim/build.sh && sh sim/render_round.sh

@@ -291,14 +291,14 @@ int main(int argc, char** argv) {
   ui::create();
   for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
-#ifdef GC_KNOB18
+#if defined(GC_KNOB18) || defined(GC_40)
     const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
 #else
     const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif
     for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
       if (!strcmp(argv[2], pages[i])) ui::showPage(i);
-#ifndef GC_KNOB18
+#if !defined(GC_KNOB18) && !defined(GC_40)
     if (!strcmp(argv[2], "history7")) ui::showPage(8), ui::setRanges(7);
     if (!strcmp(argv[2], "history30")) ui::showPage(8), ui::setRanges(30);
 #endif

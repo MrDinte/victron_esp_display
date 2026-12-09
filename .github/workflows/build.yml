@@ -37,19 +37,33 @@ jobs:
           path: |
             ~/.platformio
             .pio/libdeps
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+            .pio/build
+          # .pio/build too: ESP-IDF's own files then aren't compiled again, only ours
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'sdkconfig.defaults*', 'include/lv_conf.h') }}-${{ github.sha }}
+          restore-keys: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'sdkconfig.defaults*', 'include/lv_conf.h') }}-
 
       - name: Install PlatformIO
         run: pip install platformio cryptography
 
       - name: Build all screens
-        run: pio run
+        # the three at once (the runner has 4 cores); packages first, so they don't race
+        run: |
+          pio pkg install
+          ENVS="waveshare_7b es3c40p knob18"
+          for e in $ENVS; do (pio run -e $e > build-$e.log 2>&1; echo $? > build-$e.rc) & done
+          wait
+          fail=0
+          for e in $ENVS; do
+            echo "::group::$e"; cat build-$e.log; echo "::endgroup::"
+            [ "$(cat build-$e.rc)" = 0 ] || { echo "::error::$e failed"; tail -60 build-$e.log; fail=1; }
+          done
+          exit $fail
 
       - name: Check the PC preview builds
         run: |
           sh sim/build.sh
           BOARD=knob18 sh sim/build.sh
-          BOARD=43 sh sim/build.sh
+          BOARD=40 sh sim/build.sh
 
       - name: Sign and package
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
