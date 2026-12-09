@@ -40,7 +40,10 @@ void liveSet(const Live& v) {
 }
 
 // ---- LVGL ------------------------------------------------------------------------
-static constexpr int BUF_LINES = 30;
+// Draw buffer height. Two of these sit in internal RAM, which the Wi-Fi, TLS and MQTT tasks need too:
+// at 30 lines the 7" took 120 KB and the VRM link couldn't start its task ("connecting to VRM..."
+// for ever, owner 2026-12-09, while the knob connected at once). Keep them to about 20 KB each.
+static constexpr int BUF_LINES = board::SCREEN_W >= 1000 ? 10 : board::SCREEN_W >= 480 ? 20 : 30;
 
 static void flush(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
   board::draw(a->x1, a->y1, a->x2, a->y2, px);

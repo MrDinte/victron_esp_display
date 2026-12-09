@@ -16,8 +16,11 @@ the inverter/charger, loads, tanks and temperatures.
   and the brightness buttons worked backwards (owner, 2026-12-09). Waveshare's demos:
   github.com/waveshareteam/ESP32-S3-Touch-LCD-7B (examples/ESP-IDF/*/components/io_extension).
 - **VRM on the 7"** (owner, 2026-12-09): the same access token connects the knob at once but the 7" doesn't.
-  Cause not known yet; 0.5.2 puts the TLS/socket error codes in the "Can't reach VRM (tls x/y, sock z)" message
-  (and names a TLS memory failure) so the screen says why. The 7" has the least internal RAM (RGB panel).
+  0.5.2 showed no error, only "connecting to VRM..." for ever (on the 4" too): esp-mqtt's task couldn't get its 8 KB
+  stack in internal RAM, and `esp_mqtt_client_start()`'s result wasn't checked. The LVGL draw buffers (2 x 30 lines,
+  internal RAM, sized by screen width) took 120 KB on the 7" and 58 KB (+38 KB SPI DMA) on the 4", against 43 KB on the
+  knob. 0.5.3: `BUF_LINES` 10 (7") / 20 (4") / 30 (knob), and a failed start says "Not enough memory to start the link
+  to VRM (N KB free)" and retries every 15 s. Not yet confirmed on the real 7"/4".
 - **4"**: LCDwiki ES3C40P (sold as "es3c40p-ns", https://lcdwizard.com/boards/lcdwiki-es3c40p), 480x320.
   PlatformIO env `es3c40p` (CMake `GC_BOARD=40`, define `GC_40`, project `victouch-40`, OTA `firmware/40/ota.json`).
   Added in 0.5.0 (2026-12-09) at the owner's request; it **replaces the 4.3" in the builds and installer**
