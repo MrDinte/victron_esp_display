@@ -93,9 +93,11 @@ static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 // ---- helpers -------------------------------------------------------------------
 static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 
+static void syncHome();
 static void goPage(int p) {
   page = p;
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
+  syncHome();
 }
 
 /** Fresh water blue, waste grey, fuel and gas amber; warning colour when nearly empty (waste: nearly full). */
@@ -1358,7 +1360,17 @@ void simWifiPicker(int view, int page, const char* picked, const char* typed) {
 #endif
 
 // ---- build ---------------------------------------------------------------------
-static void onScroll(lv_event_t*) { page = lv_obj_get_index(lv_tileview_get_tile_act(tiles)); }
+// Home: a small round button at the top of every page but Now, back to Now in one tap
+// (owner, 2026-12-09: "i want a back to home button on every page").
+static lv_obj_t* homeBtn = nullptr;
+static void syncHome() {
+  if (homeBtn) page == P_NOW ? lv_obj_add_flag(homeBtn, LV_OBJ_FLAG_HIDDEN) : lv_obj_clear_flag(homeBtn, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void onScroll(lv_event_t*) {
+  page = lv_obj_get_index(lv_tileview_get_tile_act(tiles));
+  syncHome();
+}
 
 #ifdef GC_40
 // The 4" has no knob: an arrow down each side turns the page (swiping works too).
@@ -1459,6 +1471,20 @@ void create() {
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
   }
+  // Home, above the pages (the Wi-Fi overlays built next cover it)
+  homeBtn = lv_btn_create(scr);
+  lv_obj_set_size(homeBtn, 32, 32);
+  lv_obj_align(homeBtn, LV_ALIGN_LEFT_MID, 20, 0);  // left edge, inside the edge ring, clear of the page content
+  lv_obj_set_style_radius(homeBtn, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(homeBtn, C_TILE, 0);
+  lv_obj_set_style_bg_color(homeBtn, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(homeBtn, 0, 0);
+  lv_obj_set_style_pad_all(homeBtn, 0, 0);
+  lv_obj_set_ext_click_area(homeBtn, 8);
+  lv_obj_t* hl = label(homeBtn, &lv_font_montserrat_16, C_MUTED, LV_SYMBOL_HOME);
+  lv_obj_center(hl);
+  lv_obj_add_event_cb(homeBtn, [](lv_event_t*) { goPage(P_NOW); }, LV_EVENT_CLICKED, nullptr);
+  syncHome();
   buildWifiBox(scr);
   buildWifiPicker(scr);
   update();
@@ -1474,6 +1500,7 @@ void rebuild() {
 void showPage(int p) {
   page = (p % PAGES + PAGES) % PAGES;
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_OFF);
+  syncHome();
 }
 
 // One page per turn of the knob, at most one every KNOB_GAP_MS: a quick spin used to fly past
@@ -1496,6 +1523,7 @@ void knob(int clicks) {
   }
   page = ((page + step) % PAGES + PAGES) % PAGES;  // round and round
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
+  syncHome();
 }
 
 void setRanges(int) {}  // the round screen has no range buttons

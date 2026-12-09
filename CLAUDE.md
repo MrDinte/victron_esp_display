@@ -454,6 +454,10 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   arc humidity when the sensor has it; pressure shown with a single sensor. Tanks moved to their own page.
 - The edge ring shows SOC on Battery, and solar today against yesterday on Solar (hidden elsewhere).
 - The status line is at y = 282 (hidden on Controls, Tanks, Sensors, Settings, This screen and Connection). Page dots are at y = 314.
+- **Home button** (0.6.1, owner: "i want a back to home button on every page"): a 32 px round button with
+  the house symbol at the left edge, middle height (`LV_ALIGN_LEFT_MID`, x 20: inside the Battery/Solar edge
+  ring, clear of every page's content; the top clashed with page titles). Hidden on Now (`syncHome()` after
+  every page change). Also on the 4" (scaled). The 7"/4.3" already have Home in the bottom bar on every page.
 - Preview: `SIM_TEMPS=1..4` sensors, `SIM_NOSWITCH=1` (no relays); the sim scenes have 3 switches.
 - Connection rows: Wi-Fi, Address, Internet, GX device (IP:port), MQTT (msgs/min), Data (portal, age),
   plus the last problem text.
