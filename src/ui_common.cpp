@@ -192,4 +192,54 @@ StatusNow statusNow(const Live& l, const Settings& s, bool brief) {
   return r;
 }
 
+PackSharing packSharing(const Live& l) {
+  PackSharing r;
+  int n = 0;
+  float total = 0, vLo = 1e9f, vHi = -1e9f, sLo = 1e9f, sHi = -1e9f;
+  for (int i = 0; i < l.nPacks; i++) {
+    const Pack& p = l.packs[i];
+    if (std::isnan(p.a) || std::isnan(p.v)) continue;
+    n++;
+    total += p.a;
+    vLo = std::min(vLo, p.v), vHi = std::max(vHi, p.v);
+    if (!std::isnan(p.soc)) sLo = std::min(sLo, p.soc), sHi = std::max(sHi, p.soc);
+  }
+  if (n < 2 || n != l.nPacks) return r;
+  r.have = true;
+  r.dV = vHi - vLo;
+  r.dSoc = sHi >= sLo ? sHi - sLo : NAN;
+  const bool busy = std::fabs(total) >= 5;  // below 5 A the split says little
+  float worst = 0;
+  for (int i = 0; i < n; i++) {
+    r.share[i] = busy ? l.packs[i].a / total * 100 : NAN;
+    if (busy) worst = std::max(worst, std::fabs(r.share[i] - 100.0f / n));
+  }
+  if (busy && worst > 15) {
+    r.level = 1;
+    if (n == 2) snprintf(r.text, sizeof r.text, "Uneven: %.0f%% / %.0f%% of the current", r.share[0], r.share[1]);
+    else snprintf(r.text, sizeof r.text, "Uneven: one pack is doing more of the work");
+  } else if (r.dV > 0.1f) {
+    r.level = 1;
+    snprintf(r.text, sizeof r.text, "Uneven: %.2f V apart", r.dV);
+  } else if (!std::isnan(r.dSoc) && r.dSoc > 10) {
+    r.level = 1;
+    snprintf(r.text, sizeof r.text, "Uneven: %.0f%% apart in charge", r.dSoc);
+  } else if (busy && n == 2) {
+    snprintf(r.text, sizeof r.text, "Sharing evenly: %.0f%% / %.0f%%", r.share[0], r.share[1]);
+  } else {
+    snprintf(r.text, sizeof r.text, "Sharing evenly");
+  }
+  return r;
+}
+
+bool packCells(const Pack& p, int& lo, int& hi) {
+  lo = hi = -1;
+  for (int c = 0; c < p.cells && c < MAX_CELLS; c++) {
+    if (std::isnan(p.cellV[c])) continue;
+    if (lo < 0 || p.cellV[c] < p.cellV[lo]) lo = c;
+    if (hi < 0 || p.cellV[c] > p.cellV[hi]) hi = c;
+  }
+  return lo >= 0;
+}
+
 }  // namespace ui

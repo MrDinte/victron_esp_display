@@ -5,7 +5,8 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p out
 for scene in day shore night setup; do ./build/render43 $scene now out/43-$scene.raw; done
-for pg in controls battery solar ac tanks sensors today history history7 info; do ./build/render43 day $pg out/43-p-$pg.raw; done
+for pg in controls battery batteries solar ac tanks sensors today history history7 info; do ./build/render43 day $pg out/43-p-$pg.raw; done
+SIM_SCROLL=9999 ./build/render43 day batteries out/43-p-batteries-end.raw
 SIM_AP=1 ./build/render43 setup now out/43-setup-ap.raw
 SIM_LIGHT=1 ./build/render43 day now out/43-light.raw
 python3 - <<'PY'

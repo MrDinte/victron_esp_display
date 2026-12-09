@@ -89,6 +89,19 @@ struct StatusNow {
 };
 StatusNow statusNow(const Live& l, const Settings& s, bool brief);
 
+/** How evenly parallel packs share the work (Batteries page). */
+struct PackSharing {
+  bool have = false;             // 2+ packs with current and voltage
+  float share[MAX_PACKS] = {};   // % of the total current each pack carries (NAN when idle)
+  float dV = NAN;                // highest - lowest pack voltage
+  float dSoc = NAN;              // highest - lowest SOC
+  int level = 0;                 // 0 even, 1 uneven (worth a look)
+  char text[64] = "";            // "Sharing evenly" / "Uneven: 62% / 38% of the current"
+};
+PackSharing packSharing(const Live& l);
+/** Lowest and highest cell of a pack (index, volts); false when no cells are known. */
+bool packCells(const Pack& p, int& lo, int& hi);
+
 // 7" pages in ui_pages.cpp; update functions are cheap unless `full` is set
 void buildBattery(lv_obj_t* page);
 void updateBattery(const Live& l, bool full);

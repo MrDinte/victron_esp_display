@@ -398,7 +398,7 @@ static void task(void*) {
 }
 
 void begin() {
-  store = new Store(320);
+  store = new Store(480);  // in PSRAM; a full system plus 2-4 WattCycle packs with their cells
   // 8 KB: compose(), the log, the MQTT client start and the FAT writes of data::addReading all run here.
   // At 6 KB (before 0.4.1) the stack overflowed once Wi-Fi came up, and the screen restarted.
   xTaskCreatePinnedToCore(task, "victron", 8192, nullptr, 2, nullptr, 0);

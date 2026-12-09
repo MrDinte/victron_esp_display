@@ -11,3 +11,4 @@ sdkconfig.old
 keys/*key.pem
 dependencies.lock
 sim/*.raw
+sdkconfig.bridge

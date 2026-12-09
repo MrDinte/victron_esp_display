@@ -42,6 +42,9 @@ struct Settings {
   bool nightDim = true;         // also dim overnight
   uint16_t nightStart = 20 * 60, nightEnd = 7 * 60;  // minutes after midnight
   std::string updateUrl;        // where to look for firmware updates ("" = the project's own site)
+  // battery bridge only (wattcycle.h): the WattCycle batteries to read
+  std::string packAddrs;        // "aa:bb:cc:dd:ee:ff,..." in order (b1, b2...); filled in by itself when empty
+  uint8_t packCount = 2;        // how many batteries there are
 };
 
 static constexpr int PALETTES = 4;
@@ -104,6 +107,8 @@ void setTheme(uint8_t theme);
 void setDimAfter(uint8_t minutes);
 void setSleepAfter(uint8_t minutes);
 void setBrightness(uint8_t percent);
+/** Battery bridge: save the batteries' Bluetooth addresses (found by themselves). */
+void setPackAddrs(const std::string& addrs);
 /** Wi-Fi signal in dBm (e.g. -58), or 0 when not on Wi-Fi. */
 int wifiRssi();
 
@@ -128,4 +133,8 @@ std::string joinProblem();
 }  // namespace net
 
 /** Name of the setup hotspot. */
+#ifdef GC_BRIDGE
+#define AP_NAME_STR "VicTouch-Bridge"
+#else
 #define AP_NAME_STR "VicTouch-Setup"
+#endif

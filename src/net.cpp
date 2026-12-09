@@ -6,7 +6,11 @@
 #include <strings.h>
 #include <vector>
 
+#ifndef GC_BRIDGE
 #include "board.h"
+#else
+#include "wattcycle.h"
+#endif
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -107,7 +111,11 @@ std::string address() {
 }
 
 // Where things are on this screen, for the phone page's hints.
-#ifdef GC_KNOB18
+#define DEVICE_WORD "screen"  // the bridge's page says "bridge" instead (see page())
+#ifdef GC_BRIDGE
+#define SCREEN_SETTINGS "this page"
+#define SCREEN_ADDRESS "in your router's list of devices (it is called victouch-bridge)"
+#elif defined(GC_KNOB18)
 #define SCREEN_SETTINGS "the round screen's Settings page (turn the knob)"
 #define SCREEN_ADDRESS "on the round screen's Settings page"
 #elif defined(GC_40)
@@ -163,6 +171,9 @@ static void load() {
   S.pinSalt = getStr(h, "psalt", "");
   S.pinHash = getStr(h, "phash", "");
   S.updateUrl = getStr(h, "updurl", "");
+  S.packAddrs = getStr(h, "packs", "");
+  nvs_get_u8(h, "npacks", &S.packCount);
+  if (S.packCount < 1 || S.packCount > 4) S.packCount = 2;
   nvs_close(h);
 }
 
@@ -196,6 +207,8 @@ static void save() {
   nvs_set_str(h, "psalt", S.pinSalt.c_str());
   nvs_set_str(h, "phash", S.pinHash.c_str());
   nvs_set_str(h, "updurl", S.updateUrl.c_str());
+  nvs_set_str(h, "packs", S.packAddrs.c_str());
+  nvs_set_u8(h, "npacks", S.packCount);
   nvs_commit(h);
   nvs_close(h);
   version = version + 1;
@@ -204,6 +217,12 @@ static void save() {
 void setTheme(uint8_t theme) {
   std::lock_guard<std::mutex> g(lock);
   S.theme = theme % 3;
+  save();
+}
+
+void setPackAddrs(const std::string& addrs) {
+  std::lock_guard<std::mutex> g(lock);
+  S.packAddrs = addrs;
   save();
 }
 
@@ -301,7 +320,7 @@ button{width:100%;height:50px;margin-top:6px;border:0;border-radius:12px;backgro
 input[type=file]{height:auto;padding:10px}.tou{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.tou[hidden]{display:none}progress{width:100%;height:10px;accent-color:var(--acc);margin-top:10px}.ok{color:var(--acc)}.bad{color:var(--bad)}.kv{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
 )CSS";
 
-static const char* TZS[][2] = {
+[[maybe_unused]] static const char* TZS[][2] = {
     {"AEST-10AEDT,M10.1.0,M4.1.0/3", "Sydney, Melbourne, Canberra, Hobart"},
     {"AEST-10", "Brisbane"},
     {"ACST-9:30ACDT,M10.1.0,M4.1.0/3", "Adelaide"},
@@ -349,6 +368,75 @@ x.onerror=()=>{$('oprog').hidden=true;$('omsg').textContent='The upload was cut 
 status().then(j=>{if(busy(j.state)||j.state=='checking')poll();}).catch(()=>{});})();
 )JS";
 
+#ifdef GC_BRIDGE
+// ---- battery bridge: what the batteries say, and which ones to read ------------------------
+static std::string fmt(const char* f, double v) {
+  char b[32];
+  if (std::isnan(v)) return "-";
+  snprintf(b, sizeof b, f, v);
+  return b;
+}
+
+static std::string batteriesStatus() {
+  static wattcycle::PackState ps[wattcycle::MAX_PACKS];  // ~0.5 KB each: not on the web server's stack
+  static std::mutex psLock;
+  std::lock_guard<std::mutex> g(psLock);
+  const int n = wattcycle::packs(ps, wattcycle::MAX_PACKS);
+  std::string h;
+  if (!n) h += "<p class=help>No batteries chosen yet: looking for WattCycle batteries nearby...</p>";
+  if (wattcycle::pausedMs())
+    h += "<p class=help>Letting go of the batteries for another " + std::to_string((wattcycle::pausedMs() + 59999) / 60000) +
+         " min, so the WattCycle app can connect.</p>";
+  for (int i = 0; i < n; i++) {
+    const wattcycle::PackState& p = ps[i];
+    const wattcycle::Reading& r = p.r;
+    const bool fresh = p.updatedMs && millis() - p.updatedMs < wattcycle::STALE_MS;
+    h += "<h3 style='margin:14px 0 4px'>Battery " + std::to_string(i + 1) + " <small style='font-weight:400;color:#8a93a6'>" + esc(p.name[0] ? p.name : "") + " " +
+         p.addr + (p.rssi ? " (" + std::to_string(p.rssi) + " dBm)" : std::string()) + "</small></h3>";
+    if (!fresh) {
+      h += "<p class=help>" + esc(p.problem[0] ? p.problem : "No reading yet.") + "</p>";
+      if (!p.updatedMs) continue;
+      h += "<p class=help>Last reading " + std::to_string((millis() - p.updatedMs) / 1000) + " s ago:</p>";
+    }
+    h += "<div class=kv><span>Charge</span><b>" + fmt("%.0f %%", r.soc) + ", " + fmt("%.1f", r.remainAh) + " of " + fmt("%.0f Ah", r.fullAh) + "</b></div>";
+    h += "<div class=kv><span>Now</span><b>" + fmt("%.2f V", r.volts) + ", " + fmt("%+.1f A", r.amps) + ", " + fmt("%.0f W", r.volts * r.amps) + "</b></div>";
+    std::string cells;
+    for (int c = 0; c < r.cells; c++) cells += (c ? " " : "") + fmt("%.3f", r.cellV[c]) + ((p.w.balancing >> c & 1) ? "*" : "");
+    h += "<div class=kv><span>Cells (V)</span><b>" + cells + "</b></div>";
+    std::string t = "BMS " + fmt("%.1f", r.mosC) + ", board " + fmt("%.1f", r.pcbC);
+    for (int c = 0; c < r.nCellTemps; c++) t += ", cells " + fmt("%.1f", r.cellC[c]);
+    h += "<div class=kv><span>Temperatures (C)</span><b>" + t + "</b></div>";
+    h += "<div class=kv><span>Cycles, health</span><b>" + (r.cycles >= 0 ? std::to_string(r.cycles) : std::string("-")) + ", " + fmt("%.0f %%", r.soh) + "</b></div>";
+    if (p.w.have)
+      h += std::string("<div class=kv><span>BMS</span><b class=") + (p.w.prot1 || p.w.prot2 || p.w.fault ? "bad" : p.w.warn1 || p.w.warn2 ? "" : "ok") + ">" +
+           (p.w.prot1 || p.w.prot2 || p.w.fault ? "protection on (" + fmt("%.0f", p.w.prot1) + "/" + fmt("%.0f", p.w.prot2) + "/" + fmt("%.0f", p.w.fault) + ")"
+            : p.w.warn1 || p.w.warn2 ? "warning (" + fmt("%.0f", p.w.warn1) + "/" + fmt("%.0f", p.w.warn2) + ")"
+                                     : std::string("all good")) +
+           "</b></div>";
+    if (p.p.firmware[0]) h += "<div class=kv><span>BMS firmware</span><b>" + esc(p.p.firmware) + (p.p.serial[0] ? ", serial " + esc(p.p.serial) : "") + "</b></div>";
+  }
+  return h;
+}
+
+static std::string batteriesCard(const Settings& s) {
+  std::string h = "<div class=card><h2>WattCycle batteries</h2><label for=npacks>How many batteries</label><select id=npacks name=npacks>";
+  for (int i = 1; i <= wattcycle::MAX_PACKS; i++) h += "<option value=" + std::to_string(i) + (s.packCount == i ? " selected" : "") + ">" + std::to_string(i) + "</option>";
+  h += "</select><label for=packs>Their Bluetooth addresses (in order)</label><input id=packs name=packs autocomplete=off autocapitalize=off "
+       "placeholder='found by themselves' value='" + esc(s.packAddrs) +
+       "'><p class=help>Left empty, the bridge picks the strongest WattCycle batteries it hears and keeps to those. "
+       "Check they are yours (a neighbour's could be nearby): the numbers are on the WattCycle app's battery page. "
+       "Separate them with commas; clear the box and Save to look again.</p>";
+  const std::vector<wattcycle::Seen> near = wattcycle::nearby();
+  if (!near.empty()) {
+    h += "<p class=help>Heard nearby:</p>";
+    for (const auto& x : near) h += "<div class=kv><span>" + esc(x.name) + "</span><b>" + x.addr + " (" + std::to_string(x.rssi) + " dBm)</b></div>";
+  }
+  h += "<button type=button class=sec id=bpause>Let the WattCycle app connect (10 min)</button>"
+       "<p class=help>A WattCycle battery takes one Bluetooth connection at a time. While the bridge is reading it, the phone app can't connect.</p></div>";
+  return h;
+}
+#endif
+
 static std::string page(const std::string& message, bool good) {
   const Live l = liveGet();
   const Settings s = settings();
@@ -356,12 +444,21 @@ static std::string page(const std::string& message, bool good) {
   h.reserve(9000);
   h += "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>VicTouch</title><style>";
   h += STYLE;
+#ifdef GC_BRIDGE
+  h += "</style></head><body><main><h1>VicTouch battery bridge</h1><p class=l>Reads WattCycle batteries over Bluetooth and sends them to the Victron GX device.</p>";
+#else
   h += "</style></head><body><main><h1>VicTouch</h1><p class=l>Settings for the Victron screen.</p>";
+#endif
   if (!message.empty()) h += std::string("<div class='card ") + (good ? "ok" : "bad") + "'>" + esc(message) + "</div>";
 
   h += "<div class=card><h2>Status</h2>";
   h += "<div class=kv><span>Wi-Fi</span><b>" + (haveIp ? esc(ssidInUse()) + " (" + ipStr + ")" : std::string("not connected")) + "</b></div>";
+#ifdef GC_BRIDGE
+  h += std::string("<div class=kv><span>GX device</span><b class=") + (victron::connected() ? "ok" : "bad") + ">" + esc(victron::status()) + "</b></div>";
+  h += batteriesStatus();
+#else
   h += std::string("<div class=kv><span>GX device</span><b class=") + (l.ok ? "ok" : "bad") + ">" + esc(s.demo ? std::string("demo data") : victron::status()) + "</b></div>";
+#endif
   if (l.portal[0] && !s.demo) h += std::string("<div class=kv><span>Portal ID</span><b>") + esc(l.portal) + "</b></div>";
   if (!l.ok && l.error[0]) h += "<p class=help>" + esc(l.error) + "</p>";
   if (l.ok) {
@@ -370,7 +467,7 @@ static std::string page(const std::string& message, bool good) {
     h += b;
   }
   h += "<div class=kv><span>Firmware</span><b>" EH_VERSION "</b></div>"
-       "<button type=button class=sec id=restart>Restart screen</button><p class=help id=rmsg>Settings and history are kept.";
+       "<button type=button class=sec id=restart>Restart " DEVICE_WORD "</button><p class=help id=rmsg>Settings and history are kept.";
   if (!s.pinHash.empty()) h += " Fill in your current PIN (at the bottom) first.";
   h += "</p></div>";
 
@@ -389,10 +486,15 @@ static std::string page(const std::string& message, bool good) {
          "another Wi-Fi, choose to stay connected until you've pressed Save.</p>";
   h += "</div>";
 
+#ifdef GC_BRIDGE
+  const bool vrm = false;
+  h += "<div class=card><h2>Victron GX device</h2>";
+#else
   const bool vrm = s.link == LINK_VRM;
   h += std::string("<div class=card><h2>Victron GX device</h2><label for=link>Connect</label><select id=link name=link>"
        "<option value=0") + (vrm ? "" : " selected") + ">On this network (straight to the GX device)</option><option value=1" + (vrm ? " selected" : "") +
        ">From anywhere, through VRM (internet)</option></select>";
+#endif
   // straight to the GX device on the same network
   h += std::string("<div id=loc") + (vrm ? " hidden" : "") +
        "><label for=host>GX device IP address</label><input id=host name=host inputmode=decimal autocomplete=off "
@@ -406,6 +508,10 @@ static std::string page(const std::string& message, bool good) {
        esc(s.mqttUser) +
        "'></div></div><p class=help>On the GX device switch on <b>Settings, Integrations, MQTT access</b> (older versions: Settings, Services, MQTT on LAN). "
        "From Venus OS 3.50, <b>Settings, General, Access &amp; Security, Local network security profile</b> must be <b>Weak</b> with the GX password entered above, or <b>Unsecured</b>. <b>Secured</b> doesn't work.</p></div>";
+#ifdef GC_BRIDGE
+  h += "<p class=help>The GX device also needs the free add-on <b>dbus-mqtt-devices</b>: see the install page (VicTouch, Battery bridge) for the one command that installs it.</p></div>";
+  h += batteriesCard(s);
+#else
   // through Victron's VRM MQTT servers
   h += std::string("<div id=vrm") + (vrm ? "" : " hidden") +
        "><label for=vrmuser>VRM email</label><input id=vrmuser name=vrmuser inputmode=email autocomplete=off autocapitalize=off placeholder='you@example.com' value='" +
@@ -462,7 +568,8 @@ static std::string page(const std::string& message, bool good) {
        "'></div><div><label for=nend>Until</label><input type=time id=nend name=nend value='" + ne +
        "'></div></div><p class=help>Touching the screen brings it back to full brightness. Dimmed brightness 0 turns the backlight off.</p></div>";
 
-  h += "<div class=card><h2>Firmware</h2><div class=kv><span>On this screen</span><b>" EH_VERSION "</b></div>"
+#endif
+  h += "<div class=card><h2>Firmware</h2><div class=kv><span>On this " DEVICE_WORD "</span><b>" EH_VERSION "</b></div>"
        "<div class=kv><span>Newest online</span><b id=olatest>-</b></div><p class=help id=omsg></p><progress id=oprog max=100 hidden></progress>"
        "<button type=button class=sec id=ocheck>Check for updates</button><button type=button id=oinstall hidden>Install update</button>"
        "<label for=ofile style='margin-top:16px'>Or install a firmware file (ends in -app.bin)</label><input type=file id=ofile accept='.bin'>"
@@ -477,10 +584,25 @@ static std::string page(const std::string& message, bool good) {
   if (!s.pinHash.empty()) h += "<label for=pin>Current PIN (needed to save)</label><input id=pin name=pin type=password inputmode=numeric autocomplete=off>";
   h += std::string("<label for=newpin>") + (s.pinHash.empty() ? "Set a PIN (optional, 4-8 digits)" : "New PIN (optional, 4-8 digits; 0000 removes it)") +
        "</label><input id=newpin name=newpin type=password inputmode=numeric autocomplete=off>"
+#ifdef GC_BRIDGE
+       "<p class=help>Forgot the PIN? Hold the bridge's <b>BOOT</b> button for 5 seconds: everything is wiped, Wi-Fi too.</p></div>";
+#else
        "<p class=help>Forgot the PIN? Go to " SCREEN_SETTINGS " and hold <b>Reset all</b> for 5 seconds.</p></div>";
+#endif
   h += "<button type=submit>Save</button></form></main><script>";
   h += OTA_JS;
+#ifdef GC_BRIDGE
+  h += "(()=>{const b=document.getElementById('bpause');if(b)b.onclick=async()=>{const p=(document.getElementById('pin')||{}).value||'';"
+       "await fetch('/pause',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'pin='+encodeURIComponent(p)});location.reload();};})();";
   h += "</script></body></html>";
+  // everything on this page that talks about "the screen" means the bridge
+  for (auto [from, to] : {std::pair<const char*, const char*>{"The screen", "The bridge"}, {"the screen", "the bridge"}, {"this screen", "this bridge"},
+                          {"Restart screen", "Restart bridge"}}) {
+    for (size_t at = h.find(from); at != std::string::npos; at = h.find(from, at + strlen(to))) h.replace(at, strlen(from), to);
+  }
+#else
+  h += "</script></body></html>";
+#endif
   return h;
 }
 
@@ -657,6 +779,14 @@ static esp_err_t handleSave(httpd_req_t* req) {
     if (hasField(body, "sleepafter")) S.sleepAfterMin = (uint8_t)constrain(strtol(formField(body, "sleepafter").c_str(), nullptr, 10), 0L, 120L);
     S.nightDim = nightDim;
     if (nightDim) S.nightStart = nStart, S.nightEnd = nEnd;
+#ifdef GC_BRIDGE
+    if (hasField(body, "npacks")) S.packCount = (uint8_t)constrain(strtol(formField(body, "npacks").c_str(), nullptr, 10), 1L, 4L);
+    if (hasField(body, "packs")) {
+      std::string a = trim(formField(body, "packs"));
+      for (char& c : a) c = (char)tolower((unsigned char)c);
+      S.packAddrs = a.substr(0, 100);
+    }
+#endif
     if (hasField(body, "updurl")) {
       const std::string u = trim(formField(body, "updurl"));
       S.updateUrl = u == ota::DEFAULT_URL ? "" : u;
@@ -686,6 +816,35 @@ static esp_err_t handleSave(httpd_req_t* req) {
 }
 
 // Live readings as JSON, for scripts and Home Assistant: /api/live
+#ifdef GC_BRIDGE
+static esp_err_t handleLive(httpd_req_t* req) {
+  static wattcycle::PackState ps[wattcycle::MAX_PACKS];
+  static std::mutex psLock;
+  std::lock_guard<std::mutex> g(psLock);
+  const int n = wattcycle::packs(ps, wattcycle::MAX_PACKS);
+  auto num = [](float v) {
+    char b[24];
+    if (std::isnan(v)) return std::string("null");
+    snprintf(b, sizeof b, "%.3f", v);
+    return std::string(b);
+  };
+  std::string b = std::string("{\"gx\":\"") + jsonEsc(victron::status()) + "\",\"batteries\":[";
+  for (int i = 0; i < n; i++) {
+    const auto& p = ps[i];
+    const auto& r = p.r;
+    b += std::string(i ? "," : "") + "{\"address\":\"" + p.addr + "\",\"name\":\"" + jsonEsc(p.name) + "\",\"ageSeconds\":" +
+         (p.updatedMs ? std::to_string((millis() - p.updatedMs) / 1000) : std::string("null")) + ",\"soc\":" + num(r.soc) + ",\"voltage\":" +
+         num(r.volts) + ",\"current\":" + num(r.amps) + ",\"remainingAh\":" + num(r.remainAh) + ",\"fullAh\":" + num(r.fullAh) +
+         ",\"cycles\":" + std::to_string(r.cycles) + ",\"soh\":" + num(r.soh) + ",\"mosC\":" + num(r.mosC) + ",\"cells\":[";
+    for (int c = 0; c < r.cells; c++) b += (c ? "," : "") + num(r.cellV[c]);
+    b += "],\"protection\":[" + std::to_string(p.w.prot1) + "," + std::to_string(p.w.prot2) + "," + std::to_string(p.w.fault) + "],\"balancing\":" +
+         std::to_string(p.w.balancing) + "}";
+  }
+  b += "]}";
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_send(req, b.data(), b.size());
+}
+#else
 static esp_err_t handleLive(httpd_req_t* req) {
   const Live l = liveGet();
   auto num = [](float v) {
@@ -709,6 +868,7 @@ static esp_err_t handleLive(httpd_req_t* req) {
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, b.data(), b.size());
 }
+#endif
 
 static esp_err_t sendJson(httpd_req_t* req, const char* status, const std::string& body) {
   httpd_resp_set_status(req, status);
@@ -759,6 +919,15 @@ static esp_err_t handleRestart(httpd_req_t* req) {
   restartSoon();
   return r;
 }
+
+#ifdef GC_BRIDGE
+static esp_err_t handlePause(httpd_req_t* req) {
+  const std::string err = otaPin(formField(readSmallBody(req), "pin"));
+  if (!err.empty()) return sendError(req, "403 Forbidden", err);
+  wattcycle::pauseFor(10 * 60 * 1000);
+  return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+#endif
 
 static esp_err_t handleOtaCheck(httpd_req_t* req) {
   const std::string err = otaPin(formField(readSmallBody(req), "pin"));
@@ -827,7 +996,7 @@ static void startHttp() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.stack_size = 10240;
   cfg.lru_purge_enable = true;
-  cfg.max_uri_handlers = 12;
+  cfg.max_uri_handlers = 13;
   cfg.recv_wait_timeout = 10;
   httpd_handle_t server = nullptr;
   if (httpd_start(&server, &cfg) != ESP_OK) {
@@ -850,6 +1019,10 @@ static void startHttp() {
   httpd_register_uri_handler(server, &oinstall);
   httpd_register_uri_handler(server, &upload);
   httpd_register_uri_handler(server, &rst);
+#ifdef GC_BRIDGE
+  httpd_uri_t pause = {"/pause", HTTP_POST, handlePause, nullptr};
+  httpd_register_uri_handler(server, &pause);
+#endif
   httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, redirectHome);
 }
 
@@ -1216,7 +1389,11 @@ void begin() {
   esp_event_loop_create_default();
   staIf = esp_netif_create_default_wifi_sta();
   apIf = esp_netif_create_default_wifi_ap();
+  #ifdef GC_BRIDGE
+  esp_netif_set_hostname(staIf, "victouch-bridge");
+#else
   esp_netif_set_hostname(staIf, "victouch");
+#endif
   wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
   esp_wifi_init(&wc);
   esp_wifi_set_storage(WIFI_STORAGE_RAM);

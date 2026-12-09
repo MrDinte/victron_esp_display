@@ -14,6 +14,7 @@
 #include "net.h"
 #include "screen_size.h"
 #include "ui.h"
+#include "victron.h"
 #include "ui_common.h"
 #include "victron.h"
 
@@ -277,6 +278,7 @@ int main(int argc, char** argv) {
     S.host = "";
   }
   (void)td;
+  if (L.ok && strcmp(scene, "bare") && !getenv("SIM_NOPACKS")) demoPacks(L);
   L.house = L.acLoad + (std::isnan(L.dcLoad) ? 0 : L.dcLoad);
 
   if (getenv("SIM_VRM")) {  // reached through VRM instead of the local network
@@ -292,15 +294,32 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
 #if defined(GC_KNOB18) || defined(GC_40)
-    const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
+    const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
+    // Batteries page: SIM_PACKS=<1..4> packs, SIM_PACKALARM=<1 warning, 2 protection> on the last one,
+    // SIM_SCROLL=<design px> scrolled down
+    if (getenv("SIM_PACKS") && L.nPacks > 0) {
+      const int n = atoi(getenv("SIM_PACKS"));
+      for (int i = 2; i < n && i < MAX_PACKS; i++) {
+        L.packs[i] = L.packs[i % 2];
+        snprintf(L.packs[i].name, sizeof L.packs[i].name, "WattCycle %d", i + 1);
+      }
+      L.nPacks = n < 1 ? 1 : n > MAX_PACKS ? MAX_PACKS : n;
+    }
+    if (getenv("SIM_PACKALARM") && L.nPacks > 0) {
+      Pack& p = L.packs[L.nPacks - 1];
+      p.alarmLevel = atoi(getenv("SIM_PACKALARM"));
+      snprintf(p.alarm, sizeof p.alarm, "%s", p.alarmLevel >= 2 ? "Cell over voltage protection" : "Cell voltage high");
+    }
+    void simScrollPacks(int y);
+    if (getenv("SIM_SCROLL")) simScrollPacks(atoi(getenv("SIM_SCROLL")));
 #else
-    const char* pages[] = {"now", "controls", "battery", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
+    const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif
     for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
       if (!strcmp(argv[2], pages[i])) ui::showPage(i);
 #if !defined(GC_KNOB18) && !defined(GC_40)
-    if (!strcmp(argv[2], "history7")) ui::showPage(8), ui::setRanges(7);
-    if (!strcmp(argv[2], "history30")) ui::showPage(8), ui::setRanges(30);
+    if (!strcmp(argv[2], "history7")) ui::showPage(9), ui::setRanges(7);
+    if (!strcmp(argv[2], "history30")) ui::showPage(9), ui::setRanges(30);
 #endif
   }
   // SIM_WIFIPICK=<view 1 list, 2 password, 3 name, 4 joining>, SIM_KEYPAGE, SIM_TYPED
