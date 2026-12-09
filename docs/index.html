@@ -20,12 +20,13 @@
 <main>
   <div class="brand"><img src="favicon.svg" alt="">VicTouch</div>
   <h1>Install VicTouch on the screen</h1>
-  <p class="lede">A dashboard for <b>Victron</b> systems (campervans, boats, off-grid and home), for three Waveshare screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600), the <b>ESP32-S3-Touch-LCD-4.3</b> (4.3", 800×480) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your GX device (Cerbo GX, Ekrano, Venus GX...) over MQTT on your own Wi-Fi: battery, solar, the AC input (mains, generator or shore), the inverter/charger, loads, tanks and temperatures. No cloud, no VRM account needed. <span class="ver" id="ver"></span></p>
+  <p class="lede">A dashboard for <b>Victron</b> systems (campervans, boats, off-grid and home), for three ESP32-S3 screens: the <b>ESP32-S3-Touch-LCD-7B</b> (7", 1024×600), the LCDwiki <b>ES3C40P</b> (4", 480×320) and the round <b>ESP32-S3-Knob-Touch-LCD-1.8</b> (1.8", 360×360, also the black-case <b>1.8B</b>). It reads your GX device (Cerbo GX, Ekrano, Venus GX...) over MQTT on your own Wi-Fi: battery, solar, the AC input (mains, generator or shore), the inverter/charger, loads, tanks and temperatures. No cloud, no VRM account needed. <span class="ver" id="ver"></span></p>
 
   <section class="card">
     <h2>1. Connect the board</h2>
     <ol class="steps">
-      <li><b>7" or 4.3" screen:</b> plug a USB-C cable into the port labelled <b>UART</b>, and the other end into this computer.</li>
+      <li><b>7" screen:</b> plug a USB-C cable into the port labelled <b>UART</b>, and the other end into this computer.</li>
+      <li><b>4" screen:</b> plug a USB-C cable into its USB-C port.</li>
       <li><b>Round knob screen:</b> plug a USB-C cable into its USB-C port. One way round, the plug reaches the board's second chip instead: if the list in step 2 only shows a <b>CH340</b> / <b>USB-SERIAL</b> device, unplug, turn the plug over and plug it in again. The right way round it shows as <b>USB JTAG/serial debug unit</b>.</li>
       <li>Use a cable that carries data, not a charge-only one.</li>
       <li>Use <b>Chrome</b> or <b>Edge</b> on a computer (not a phone). Firefox and Safari can't talk to USB devices.</li>
@@ -43,8 +44,8 @@
       </esp-web-install-button>
     </div>
     <div class="install" style="margin-top:10px">
-      <esp-web-install-button manifest="firmware/43/manifest.json">
-        <button slot="activate" class="primary" style="width:100%">Install on the 4.3" screen (ESP32-S3-Touch-LCD-4.3)</button>
+      <esp-web-install-button manifest="firmware/40/manifest.json">
+        <button slot="activate" class="primary" style="width:100%">Install on the 4" screen (LCDwiki ES3C40P, 480×320)</button>
         <span slot="unsupported" class="warn">This browser can't install firmware. Open this page in Chrome or Edge on a computer.</span>
         <span slot="not-allowed" class="warn">This page must be opened over https (as it is on GitHub Pages).</span>
       </esp-web-install-button>
@@ -57,9 +58,9 @@
       </esp-web-install-button>
     </div>
     <ol class="steps" style="margin-top:14px">
-      <li>Pick the board in the list that pops up and press <b>Connect</b>. The 7" and 4.3" are often called <b>USB Single Serial</b> or <b>CH343</b>; the round screen <b>USB JTAG/serial debug unit</b>.</li>
+      <li>Pick the board in the list that pops up and press <b>Connect</b>. The 7" is often called <b>USB Single Serial</b> or <b>CH343</b>; the round and 4" screens <b>USB JTAG/serial debug unit</b>.</li>
       <li>Choose <b>Install</b>. <b>New screen:</b> tick <b>Erase device</b>. <b>Already running VicTouch:</b> leave it unticked so your Wi-Fi and settings are kept. It takes about a minute.</li>
-      <li>When it says it's done, press the 7" or 4.3" board's <b>RESET</b> button, or unplug the round screen and plug it in again.</li>
+      <li>When it says it's done, press the 7" or 4" board's <b>RESET</b> button, or unplug the round screen and plug it in again.</li>
     </ol>
     <p class="help"><b>Round screen says "Your ESP32 board is not supported"?</b> It reached the board's second chip (a plain ESP32) instead of the ESP32-S3 that runs VicTouch. Close the message, unplug the USB-C cable, turn the plug over (upside down) and plug it in again, then press Install and pick <b>USB JTAG/serial debug unit</b> (not CH340 / USB-SERIAL).</p>
     <p class="help"><b>Board not in the list?</b> Try the other USB-C port or another cable. If it still doesn't show, hold <b>BOOT</b>, tap <b>RESET</b>, let go of <b>BOOT</b>, then press Install again. On older Windows you may need the CH343 USB driver from Waveshare's site.</p>
@@ -84,17 +85,17 @@
   <section class="card">
     <h2>4. Set up the screen from your phone</h2>
     <ol class="steps">
-      <li>The screen shows <b>Set up VicTouch</b>. On your phone, join the Wi-Fi called <b>VicTouch-Setup</b> (the 7" and 4.3" show a QR code for it).</li>
+      <li>The screen shows <b>Set up VicTouch</b>. On your phone, join the Wi-Fi called <b>VicTouch-Setup</b> (the 7" shows a QR code for it).</li>
       <li>A setup page opens (if not, go to <b>http://192.168.4.1</b>). Choose your Wi-Fi and type its password. Then either type the GX device's IP address, or choose <b>From anywhere, through VRM</b> and enter your VRM email, access token and Portal ID. Save.</li>
-      <li>The screen restarts, joins your Wi-Fi and finds the GX device by itself. Settings are then at the address shown on the 7" or 4.3" screen's <b>Settings &amp; info</b> page, or on the round screen's Settings page (turn the knob).</li>
+      <li>The screen restarts, joins your Wi-Fi and finds the GX device by itself. Settings are then at the address shown on the 7" screen's <b>Settings &amp; info</b> page, or on the round and 4" screens' Settings page (turn the knob, or swipe / tap the arrows on the 4").</li>
     </ol>
     <p class="help">No GX device to hand? Tick <b>Show demo data instead</b> on the setup page to see the screen working with a made-up camper.</p>
-    <p class="help"><b>Screen says it can't reach the GX device?</b> The round screen's last page and the 7" or 4.3" Settings page show the reason: wrong IP address, MQTT switched off, the GX wants its password (Local network security), or through VRM: a wrong token or Portal ID. With more than one GX device on the network, enter the right one's <b>Portal ID</b> (Settings → VRM online portal on the GX).</p>
+    <p class="help"><b>Screen says it can't reach the GX device?</b> The round and 4" screens' last page and the 7" Settings page show the reason: wrong IP address, MQTT switched off, the GX wants its password (Local network security), or through VRM: a wrong token or Portal ID. With more than one GX device on the network, enter the right one's <b>Portal ID</b> (Settings → VRM online portal on the GX).</p>
   </section>
 
   <section class="card">
     <h2>5. Updates</h2>
-    <p>The screen updates over Wi-Fi, so you only need USB once. It looks for a new version when it starts and every hour. When one is out, a red dot appears on the 7" or 4.3" screen's settings button and its <b>Settings &amp; info</b> page says so: tap <b>Firmware</b>, then tap again to install. On the round screen the red dot is on the Settings button on the first page: on the Settings page, tap the version, then tap again. Or press <b>Install update</b> on the phone settings page. It never installs on its own.</p>
+    <p>The screen updates over Wi-Fi, so you only need USB once. It looks for a new version when it starts and every hour. When one is out, a red dot appears on the 7" screen's settings button and its <b>Settings &amp; info</b> page says so: tap <b>Firmware</b>, then tap again to install. On the round and 4" screens the red dot is on the Settings button on the first page: on the Settings page, tap the version, then tap again. Or press <b>Install update</b> on the phone settings page. It never installs on its own.</p>
     <p class="help">Every update is digitally signed, and the screen refuses anything that isn't signed with VicTouch's key. Set a PIN on the phone settings page so only you can change settings or start an update.</p>
   </section>
 </main>

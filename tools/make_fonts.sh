@@ -16,6 +16,10 @@ NUM="0x20,0x24-0x25,0x2D-0x2E,0x30-0x39,0x7E,0x2013"
 "$CONV" --size 56 --bpp 4 --format lvgl --no-compress --font "$SRC/Montserrat-Medium.ttf" -r "$NUM" --lv-include lvgl.h -o "$OUT/eh_num_56.c"
 # 4.3" (its pages are the 7" ones scaled by 25/32, see src/ui_scale.h)
 "$CONV" --size 44 --bpp 4 --format lvgl --no-compress --font "$SRC/Montserrat-Medium.ttf" -r "$NUM" --lv-include lvgl.h -o "$OUT/eh_num_44.c"
+# 4" (the round pages scaled by 8/9)
+for S in 68 50; do
+  "$CONV" --size $S --bpp 4 --format lvgl --no-compress --font "$SRC/Montserrat-Medium.ttf" -r "$NUM" --lv-include lvgl.h -o "$OUT/eh_num_$S.c"
+done
 
 # Icons (Font Awesome 5 Free): sun, home, bolt, battery, solar panel, plug, cog, tower,
 # lightbulb, tint (water), thermometer, car battery, gas pump, snowflake, fire, charging station, ship, caravan bits.

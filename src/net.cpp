@@ -110,6 +110,9 @@ std::string address() {
 #ifdef GC_KNOB18
 #define SCREEN_SETTINGS "the round screen's Settings page (turn the knob)"
 #define SCREEN_ADDRESS "on the round screen's Settings page"
+#elif defined(GC_40)
+#define SCREEN_SETTINGS "the screen's Settings page (swipe, or tap the arrows)"
+#define SCREEN_ADDRESS "on the screen's Settings page"
 #else
 #define SCREEN_SETTINGS "the screen's Settings &amp; info page"
 #define SCREEN_ADDRESS "at the bottom of the screen"
