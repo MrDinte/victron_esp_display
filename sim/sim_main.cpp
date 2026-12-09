@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
 #if defined(GC_KNOB18) || defined(GC_40)
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "settings", "screen", "connection"};
     // Batteries page: SIM_PACKS=<1..4> packs, SIM_PACKALARM=<1 warning, 2 protection> on the last one,
-    // SIM_SCROLL=<design px> scrolled down
+    // SIM_PACK=<n> pack n's own page open
     if (getenv("SIM_PACKS") && L.nPacks > 0) {
       const int n = atoi(getenv("SIM_PACKS"));
       for (int i = 2; i < n && i < MAX_PACKS; i++) {
@@ -310,8 +310,8 @@ int main(int argc, char** argv) {
       p.alarmLevel = atoi(getenv("SIM_PACKALARM"));
       snprintf(p.alarm, sizeof p.alarm, "%s", p.alarmLevel >= 2 ? "Cell over voltage protection" : "Cell voltage high");
     }
-    void simScrollPacks(int y);
-    if (getenv("SIM_SCROLL")) simScrollPacks(atoi(getenv("SIM_SCROLL")));
+    void simOpenPack(int n);
+    if (getenv("SIM_PACK")) simOpenPack(atoi(getenv("SIM_PACK")));
 #else
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif

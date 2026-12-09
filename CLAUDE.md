@@ -81,9 +81,12 @@ the inverter/charger, loads, tanks and temperatures.
     `:bank`), or any battery with `Voltages/Cell1`. The battery-monitor name skips the single packs. Every screen has a
     **Batteries** page after Battery (owner: "a screen that shows the battery data and how full they are ... all bms data",
     "each battery on a page or scroll down"): how full each is, sharing verdict (`ui::packSharing()`: uneven when a pack
-    carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then a section per battery (scroll
-    down) with cells, balancing, temperatures, cycles, health, BMS status. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
-    `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>`.
+    carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then each battery with cells, balancing,
+    temperatures, cycles, health, BMS status. 7"/4.3": one page that scrolls down (owner, 2026-12-09: "i like the first
+    design ... for the larger screen im happy to scroll"). Knob/4" (0.6.1): the overview doesn't scroll; tap a battery to
+    open its own page (`buildPackDetail()`, an overlay over the pages, not one the knob turns through) with V/A/W, a row of
+    upright cell bars, temperatures, cycles, health, BMS status. Back, Home or a knob turn/side arrow closes it. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
+    `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>` (7"/4.3"), `SIM_PACK=<n>` (knob/4": pack n's page open).
   - **Not tested on hardware yet.** Unknowns: the batteries' firmware head byte, whether warning-register bits mean what
     PROTOCOL.md says, the Venus OS battery-monitor choice.
 
@@ -454,6 +457,10 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   arc humidity when the sensor has it; pressure shown with a single sensor. Tanks moved to their own page.
 - The edge ring shows SOC on Battery, and solar today against yesterday on Solar (hidden elsewhere).
 - The status line is at y = 282 (hidden on Controls, Tanks, Sensors, Settings, This screen and Connection). Page dots are at y = 314.
+- **Home button** (0.6.1, owner: "i want a back to home button on every page"): a 32 px round button with
+  the house symbol at the left edge, middle height (`LV_ALIGN_LEFT_MID`, x 20: inside the Battery/Solar edge
+  ring, clear of every page's content; the top clashed with page titles). Hidden on Now (`syncHome()` after
+  every page change). Also on the 4" (scaled). The 7"/4.3" already have Home in the bottom bar on every page.
 - Preview: `SIM_TEMPS=1..4` sensors, `SIM_NOSWITCH=1` (no relays); the sim scenes have 3 switches.
 - Connection rows: Wi-Fi, Address, Internet, GX device (IP:port), MQTT (msgs/min), Data (portal, age),
   plus the last problem text.

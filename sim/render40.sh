@@ -10,7 +10,7 @@ for scene in day shore night setup; do ./build/render40 $scene now out/40-$scene
 for pg in controls battery batteries solar ac tanks sensors today settings screen connection; do ./build/render40 day $pg out/40-p-$pg.raw; done
 SIM_AP=1 ./build/render40 setup now out/40-setup-ap.raw
 SIM_LIGHT=1 ./build/render40 day now out/40-light.raw
-SIM_SCROLL=262 ./build/render40 day batteries out/40-batteries-card.raw
+SIM_PACK=1 ./build/render40 day batteries out/40-batteries-card.raw
 SIM_NOPACKS=1 ./build/render40 day batteries out/40-batteries-none.raw
 SIM_WIFIPICK=2 SIM_TYPED=sunny-day-42 ./build/render40 day settings out/40-wifi-pass.raw
 python3 - <<'PY'
