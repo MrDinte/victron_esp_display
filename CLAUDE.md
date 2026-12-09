@@ -11,6 +11,13 @@ over its local MQTT broker and shows battery, solar, AC input (shore, grid or ge
 the inverter/charger, loads, tanks and temperatures.
 
 - **7"**: Waveshare ESP32-S3-Touch-LCD-7B, 1024x600 RGB panel, GT911 touch. PlatformIO env `waveshare_7b`.
+- **7" backlight is inverted** (fixed 0.5.2): the IO extension's PWM register (0x24, reg 0x05) is darker at higher
+  duty; Waveshare's 15_LVGL_SLIDER demo writes `100 - value`, capped at 97. Before 0.5.2 the 7" was very dim
+  and the brightness buttons worked backwards (owner, 2026-12-09). Waveshare's demos:
+  github.com/waveshareteam/ESP32-S3-Touch-LCD-7B (examples/ESP-IDF/*/components/io_extension).
+- **VRM on the 7"** (owner, 2026-12-09): the same access token connects the knob at once but the 7" doesn't.
+  Cause not known yet; 0.5.2 puts the TLS/socket error codes in the "Can't reach VRM (tls x/y, sock z)" message
+  (and names a TLS memory failure) so the screen says why. The 7" has the least internal RAM (RGB panel).
 - **4"**: LCDwiki ES3C40P (sold as "es3c40p-ns", https://lcdwizard.com/boards/lcdwiki-es3c40p), 480x320.
   PlatformIO env `es3c40p` (CMake `GC_BOARD=40`, define `GC_40`, project `victouch-40`, OTA `firmware/40/ota.json`).
   Added in 0.5.0 (2026-12-09) at the owner's request; it **replaces the 4.3" in the builds and installer**
