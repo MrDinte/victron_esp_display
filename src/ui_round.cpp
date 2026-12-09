@@ -57,10 +57,12 @@ static lv_obj_t *bBody, *bCap, *bFill, *bPct, *bState, *bEta, *bVA;
 static lv_obj_t *pScroll, *pTop, *pTitle, *pEmpty, *pEmptySub, *pShare, *pHint;
 static lv_obj_t *pCol[MAX_PACKS], *pName[MAX_PACKS], *pCap[MAX_PACKS], *pBody[MAX_PACKS], *pFill[MAX_PACKS], *pSoc[MAX_PACKS],
     *pV[MAX_PACKS], *pA[MAX_PACKS];
-enum { PK_VOLT, PK_AMPS, PK_POWER, PK_AH, PK_TTG, PK_MOS, PK_CELLT, PK_CYCLES, PK_SOH, PK_ROWS };
-static lv_obj_t *pCard[MAX_PACKS], *pCardName[MAX_PACKS], *pCardSoc[MAX_PACKS], *pCardFill[MAX_PACKS], *pRow[MAX_PACKS][PK_ROWS],
-    *pSpread[MAX_PACKS], *pBal[MAX_PACKS], *pStatus[MAX_PACKS];
+// a pack's card: short lines so it fits the round screen in one go (owner, 2026-12-09: "shrink the
+// battery part where cells are so its on one screen without scrolling down"); scrolling snaps to it
+static lv_obj_t *pCard[MAX_PACKS], *pCardName[MAX_PACKS], *pCardSoc[MAX_PACKS], *pCardFill[MAX_PACKS], *pPower[MAX_PACKS],
+    *pAh[MAX_PACKS], *pSpread[MAX_PACKS], *pTemps[MAX_PACKS], *pLife[MAX_PACKS], *pStatus[MAX_PACKS];
 static lv_obj_t *pCell[MAX_PACKS][MAX_CELLS], *pCellFill[MAX_PACKS][MAX_CELLS], *pCellV[MAX_PACKS][MAX_CELLS], *pCellTag[MAX_PACKS][MAX_CELLS];
+static constexpr int PK_CELL_H = 34;  // a cell's upright bar
 static int pLayout = -1;
 static constexpr int PK_TOP_H = 300;  // the overview: what shows before scrolling
 #ifdef GC_SIM
@@ -327,17 +329,6 @@ static lv_obj_t* packBar(lv_obj_t* parent, int w, int h, lv_obj_t** fill) {
   return bar;
 }
 
-/** "Voltage ........ 13.38 V" inside a pack's card (236 wide). */
-static lv_obj_t* packRow(lv_obj_t* card, const char* name, int h = 28) {
-  lv_obj_t* r = plain(card);
-  lv_obj_set_size(r, 236, h);
-  lv_obj_t* k = label(r, &lv_font_montserrat_16, C_MUTED, name);
-  lv_obj_align(k, LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* v = label(r, &lv_font_montserrat_18, C_INK, DASH);
-  lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
-  return v;
-}
-
 static void roundPacks(lv_obj_t* t) {
   pScroll = plain(t);
   lv_obj_add_flag(pScroll, LV_OBJ_FLAG_SCROLLABLE);
@@ -348,6 +339,7 @@ static void roundPacks(lv_obj_t* t) {
   lv_obj_set_flex_align(pScroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(pScroll, 12, 0);
   lv_obj_set_style_pad_bottom(pScroll, 30, 0);
+  lv_obj_set_scroll_snap_y(pScroll, LV_SCROLL_SNAP_CENTER);  // a swipe stops with a whole card in view
 
   // overview: the packs side by side, each an upright battery filling with its charge
   pTop = plain(pScroll);
@@ -396,22 +388,21 @@ static void roundPacks(lv_obj_t* t) {
                       "WattCycle batteries show here once the VicTouch battery bridge is sending them to the GX device.");
   lv_obj_set_width(pEmptySub, 270);
 
-  // then a card per pack with everything its BMS says
-  static const char* const ROWS[PK_ROWS] = {"Voltage", "Current", "Power", "Remaining", "Time to go", "BMS temp", "Cell temp", "Cycles", "Health"};
+  // then a card per pack with everything its BMS says, short enough to show whole
   for (int i = 0; i < MAX_PACKS; i++) {
     lv_obj_t* k = pCard[i] = plain(pScroll);
-    lv_obj_set_size(k, 264, LV_SIZE_CONTENT);
+    lv_obj_set_size(k, 252, LV_SIZE_CONTENT);  // clear of the Home button
     lv_obj_set_style_radius(k, 20, 0);
     lv_obj_set_style_bg_color(k, C_TILE, 0);
     lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_hor(k, 14, 0);
-    lv_obj_set_style_pad_ver(k, 12, 0);
+    lv_obj_set_style_pad_hor(k, 8, 0);
+    lv_obj_set_style_pad_ver(k, 10, 0);
     lv_obj_set_flex_flow(k, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(k, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(k, 0, 0);
+    lv_obj_set_style_pad_row(k, 2, 0);
     // name and charge, with a bar
     lv_obj_t* h = plain(k);
-    lv_obj_set_size(h, 236, 30);
+    lv_obj_set_size(h, 236, 28);
     pCardName[i] = label(h, &lv_font_montserrat_20, C_INK, "");
     lv_obj_set_width(pCardName[i], 166);
     lv_label_set_long_mode(pCardName[i], LV_LABEL_LONG_DOT);
@@ -419,37 +410,53 @@ static void roundPacks(lv_obj_t* t) {
     pCardSoc[i] = label(h, &lv_font_montserrat_20, C_BATT, DASH);
     lv_obj_align(pCardSoc[i], LV_ALIGN_RIGHT_MID, 0, 0);
     packBar(k, 236, 8, &pCardFill[i]);
-    lv_obj_set_size(plain(k), 1, 4);  // a gap
-    for (int r = 0; r < PK_TTG + 1; r++) pRow[i][r] = packRow(k, ROWS[r]);
-    // cells: a bar each (the lowest cell short, the highest full), volts, lowest / highest marked
-    pSpread[i] = packRow(k, "Cells", 34);
-    lv_obj_set_style_text_color(lv_obj_get_child(lv_obj_get_parent(pSpread[i]), 0), C_INK, 0);
-    lv_obj_set_style_text_font(pSpread[i], &lv_font_montserrat_16, 0);
+    // V  A  W, then Ah and time to go
+    pPower[i] = label(k, &lv_font_montserrat_16, C_INK, "");
+    lv_label_set_recolor(pPower[i], true);
+    lv_obj_set_style_pad_top(pPower[i], 4, 0);
+    pAh[i] = label(k, &lv_font_montserrat_14, C_MUTED, "");
+    // cells: an upright bar each (the lowest short, the highest full), mV, lowest / highest marked
+    lv_obj_t* ch = plain(k);
+    lv_obj_set_size(ch, 236, 22);
+    lv_obj_set_style_pad_top(ch, 2, 0);
+    lv_obj_align(label(ch, &lv_font_montserrat_14, C_INK, "Cells"), LV_ALIGN_LEFT_MID, 0, 0);
+    pSpread[i] = label(ch, &lv_font_montserrat_14, C_GOOD, "");
+    lv_obj_align(pSpread[i], LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_t* cr = plain(k);
+    lv_obj_set_size(cr, 236, PK_CELL_H + 34);
+    lv_obj_set_flex_flow(cr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     for (int c = 0; c < MAX_CELLS; c++) {
-      lv_obj_t* r = pCell[i][c] = plain(k);
-      lv_obj_set_size(r, 236, 24);
-      lv_obj_t* n = label(r, &lv_font_montserrat_14, C_MUTED, "");
-      lv_label_set_text_fmt(n, "%d", c + 1);
-      lv_obj_align(n, LV_ALIGN_LEFT_MID, 0, 0);
-      lv_obj_align(packBar(r, 100, 10, &pCellFill[i][c]), LV_ALIGN_LEFT_MID, 20, 0);
-      pCellV[i][c] = label(r, &lv_font_montserrat_16, C_INK, DASH);
-      lv_obj_align(pCellV[i][c], LV_ALIGN_RIGHT_MID, -42, 0);
-      pCellTag[i][c] = label(r, &lv_font_montserrat_14, C_MUTED, "");
-      lv_obj_set_width(pCellTag[i][c], 38);
-      lv_obj_set_style_text_align(pCellTag[i][c], LV_TEXT_ALIGN_RIGHT, 0);
-      lv_obj_align(pCellTag[i][c], LV_ALIGN_RIGHT_MID, 0, 0);
+      lv_obj_t* col = pCell[i][c] = plain(cr);
+      lv_obj_set_size(col, 56, PK_CELL_H + 34);  // narrowed for many cells in the update
+      lv_obj_t* tr = plain(col);
+      lv_obj_set_size(tr, 18, PK_CELL_H);
+      lv_obj_align(tr, LV_ALIGN_TOP_MID, 0, 0);
+      lv_obj_set_style_radius(tr, 5, 0);
+      lv_obj_set_style_clip_corner(tr, true, 0);
+      lv_obj_set_style_bg_color(tr, C_FAINT, 0);
+      lv_obj_set_style_bg_opa(tr, LV_OPA_COVER, 0);
+      pCellFill[i][c] = plain(tr);
+      lv_obj_set_size(pCellFill[i][c], LV_PCT(100), 0);
+      lv_obj_align(pCellFill[i][c], LV_ALIGN_BOTTOM_MID, 0, 0);
+      lv_obj_set_style_bg_color(pCellFill[i][c], C_BATT, 0);
+      lv_obj_set_style_bg_opa(pCellFill[i][c], LV_OPA_COVER, 0);
+      pCellV[i][c] = label(col, &lv_font_montserrat_14, C_INK, DASH);
+      lv_obj_align(pCellV[i][c], LV_ALIGN_TOP_MID, 0, PK_CELL_H + 1);
+      pCellTag[i][c] = label(col, &lv_font_montserrat_12, C_MUTED, "");
+      lv_obj_align(pCellTag[i][c], LV_ALIGN_TOP_MID, 0, PK_CELL_H + 18);
     }
-    pBal[i] = label(k, &lv_font_montserrat_14, C_DC, "");
-    lv_obj_set_width(pBal[i], 236);
-    lv_obj_set_style_pad_top(pBal[i], 2, 0);
     // temperatures, cycles, health
-    lv_obj_set_size(plain(k), 1, 6);  // a gap
-    for (int r = PK_MOS; r < PK_ROWS; r++) pRow[i][r] = packRow(k, ROWS[r]);
+    pTemps[i] = label(k, &lv_font_montserrat_14, C_MUTED, "");
+    lv_label_set_recolor(pTemps[i], true);
+    pLife[i] = label(k, &lv_font_montserrat_14, C_MUTED, "");
+    lv_label_set_recolor(pLife[i], true);
     // what the BMS says: its worst warning, or all clear
     pStatus[i] = label(k, &lv_font_montserrat_16, C_GOOD, "");
     lv_obj_set_width(pStatus[i], 236);
     lv_obj_set_style_text_align(pStatus[i], LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(pStatus[i], 8, 0);
+    lv_label_set_long_mode(pStatus[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_pad_top(pStatus[i], 4, 0);
   }
   pLayout = -1;
 }
@@ -464,7 +471,7 @@ static void layoutPacks(int n) {
       {{C}, 160, 72, 96, &lv_font_montserrat_28, &lv_font_montserrat_16},
       {{C - 66, C + 66}, 128, 64, 92, &lv_font_montserrat_28, &lv_font_montserrat_16},
       {{C - 90, C, C + 90}, 88, 54, 86, &lv_font_montserrat_24, &lv_font_montserrat_14},
-      {{C - 114, C - 38, C + 38, C + 114}, 74, 46, 80, &lv_font_montserrat_22, &lv_font_montserrat_14},
+      {{C - 102, C - 34, C + 34, C + 102}, 64, 42, 80, &lv_font_montserrat_20, &lv_font_montserrat_14},  // clear of Home
   };
   const L& lay = LAYOUT[n];
   for (int i = 0; i < MAX_PACKS; i++) {
@@ -1685,16 +1692,21 @@ static void updatePacksPage(const Live& l, const Settings& s, bool ok) {
     lv_obj_set_style_text_color(pCardSoc[i], socC, 0);
     lv_obj_set_width(pCardFill[i], LV_PCT(soc));
     lv_obj_set_style_bg_color(pCardFill[i], socC, 0);
-    lv_label_set_text(pRow[i][PK_VOLT], lv_label_get_text(pV[i]));
-    if (std::isnan(p.a)) lv_label_set_text(pRow[i][PK_AMPS], DASH);
-    else lv_label_set_text_fmt(pRow[i][PK_AMPS], "%+.1f A", p.a);
-    lv_obj_set_style_text_color(pRow[i][PK_AMPS], charging ? C_GOOD : C_INK, 0);
-    lv_label_set_text(pRow[i][PK_POWER], std::isnan(p.v) || std::isnan(p.a) ? DASH : power(b, sizeof b, p.v * p.a / 1000));
-    if (!std::isnan(p.remainAh) && !std::isnan(p.fullAh)) lv_label_set_text_fmt(pRow[i][PK_AH], "%.0f of %.0f Ah", p.remainAh, p.fullAh);
-    else if (!std::isnan(p.remainAh)) lv_label_set_text_fmt(pRow[i][PK_AH], "%.0f Ah", p.remainAh);
-    else lv_label_set_text(pRow[i][PK_AH], DASH);
-    if (p.a < -0.3f && duration(b2, sizeof b2, p.ttgMin)) lv_label_set_text(pRow[i][PK_TTG], b2);
-    else lv_label_set_text(pRow[i][PK_TTG], charging ? "Charging" : std::isnan(p.a) ? DASH : "Idle");
+    {
+      char w[16] = "";
+      if (!std::isnan(p.v) && !std::isnan(p.a)) power(w, sizeof w, p.v * p.a / 1000);
+      char v[16], am[16] = "";
+      if (std::isnan(p.v)) snprintf(v, sizeof v, "%s", DASH);
+      else snprintf(v, sizeof v, "%.2f V", p.v);
+      if (!std::isnan(p.a)) snprintf(am, sizeof am, "%+.1f A", p.a);
+      lv_label_set_text_fmt(pPower[i], "%s   #%s %s#   %s", v, hx(charging ? C_GOOD : C_INK), am, w);
+    }
+    // time to go while discharging, else what it's doing
+    if (!(p.a < -0.3f && duration(b2, sizeof b2, p.ttgMin))) snprintf(b2, sizeof b2, "%s", charging ? "charging" : std::isnan(p.a) ? "" : "idle");
+    if (!std::isnan(p.remainAh) && !std::isnan(p.fullAh))
+      lv_label_set_text_fmt(pAh[i], "%.0f of %.0f Ah%s%s", p.remainAh, p.fullAh, b2[0] ? "  -  " : "", b2);
+    else if (!std::isnan(p.remainAh)) lv_label_set_text_fmt(pAh[i], "%.0f Ah%s%s", p.remainAh, b2[0] ? "  -  " : "", b2);
+    else lv_label_set_text(pAh[i], b2);
     // cells
     int lo, hi;
     const bool cells = packCells(p, lo, hi);
@@ -1702,45 +1714,50 @@ static void updatePacksPage(const Live& l, const Settings& s, bool ok) {
     const int mv = cells ? (int)lroundf(spread * 1000) : 0;
     const bool even = !cells || mv < 5;  // no lowest / highest worth marking
     const lv_color_t spreadC = mv > 150 ? C_BAD : mv > 50 ? C_WARN : C_GOOD;
-    if (cells) lv_label_set_text_fmt(pSpread[i], "spread %d mV", mv);
-    else lv_label_set_text(pSpread[i], DASH);
-    lv_obj_set_style_text_color(pSpread[i], cells ? spreadC : C_MUTED, 0);
-    const float window = fmaxf(0.05f, cells ? spread : 0);  // bars: the highest cell full, 50 mV below it a quarter
     const int nc = std::min(p.cells, MAX_CELLS);
-    char bal[48] = "";
+    int balancing = 0;
+    const float window = fmaxf(0.05f, cells ? spread : 0);  // bars: the highest cell full, 50 mV below it a quarter
     for (int c = 0; c < MAX_CELLS; c++) {
       show(pCell[i][c], c < nc);
       if (c >= nc) continue;
+      lv_obj_set_width(pCell[i][c], std::min(56, 236 / std::max(nc, 1)));
       const float v = p.cellV[c];
-      const bool balancing = p.balancing & (1u << c);
-      if (balancing) snprintf(bal + strlen(bal), sizeof bal - strlen(bal), "%s%d", bal[0] ? ", " : "", c + 1);
+      const bool bal = p.balancing & (1u << c);
+      balancing += bal;
       if (std::isnan(v)) {
         lv_label_set_text(pCellV[i][c], DASH);
-        lv_obj_set_width(pCellFill[i][c], 0);
+        lv_obj_set_height(pCellFill[i][c], 0);
       } else {
-        lv_label_set_text_fmt(pCellV[i][c], "%.3f V", v);
+        lv_label_set_text_fmt(pCellV[i][c], "%ld", lroundf(v * 1000));
         const float f = cells ? 1 - (p.cellV[hi] - v) / window * 0.75f : 1;
-        lv_obj_set_width(pCellFill[i][c], LV_PCT((int)lroundf(100 * constrain(f, 0.1f, 1.0f))));
+        lv_obj_set_height(pCellFill[i][c], LV_PCT((int)lroundf(100 * constrain(f, 0.1f, 1.0f))));
       }
-      lv_obj_set_style_bg_color(pCellFill[i][c], balancing ? C_DC : C_BATT, 0);
-      const char* tag = !even && c == lo ? "low" : !even && c == hi ? "high" : balancing ? "bal" : "";
-      lv_label_set_text(pCellTag[i][c], tag);
-      lv_obj_set_style_text_color(pCellTag[i][c], tag[0] == 'b' ? C_DC : mv > 50 ? spreadC : C_MUTED, 0);
+      lv_obj_set_style_bg_color(pCellFill[i][c], bal ? C_DC : C_BATT, 0);
+      const char* tag = !even && c == lo ? "low" : !even && c == hi ? "high" : bal ? "bal" : "";
+      if (tag[0]) lv_label_set_text(pCellTag[i][c], tag);
+      else lv_label_set_text_fmt(pCellTag[i][c], "%d", c + 1);
+      lv_obj_set_style_text_color(pCellTag[i][c], tag[0] == 'b' ? C_DC : tag[0] ? (mv > 50 ? spreadC : C_INK) : C_MUTED, 0);
     }
-    show(pBal[i], bal[0] != 0);
-    if (bal[0]) lv_label_set_text_fmt(pBal[i], LV_SYMBOL_SHUFFLE "  Balancing cell%s %s", strchr(bal, ',') ? "s" : "", bal);
+    if (cells) lv_label_set_text_fmt(pSpread[i], balancing ? LV_SYMBOL_SHUFFLE " spread %d mV" : "spread %d mV", mv);
+    else lv_label_set_text(pSpread[i], DASH);
+    lv_obj_set_style_text_color(pSpread[i], cells ? spreadC : C_MUTED, 0);
     // temperatures, cycles, health
-    fmtTemp(b, sizeof b, p.mosC, s.celsius);
-    lv_label_set_text(pRow[i][PK_MOS], b);
-    char t1[16], t2[16];
-    fmtTemp(t1, sizeof t1, p.cellC[0], s.celsius);
-    fmtTemp(t2, sizeof t2, p.cellC[1], s.celsius);
-    if (!std::isnan(p.cellC[0]) && !std::isnan(p.cellC[1])) lv_label_set_text_fmt(pRow[i][PK_CELLT], "%s  %s", t1, t2);
-    else lv_label_set_text(pRow[i][PK_CELLT], std::isnan(p.cellC[0]) ? t2 : t1);
-    if (p.cycles >= 0) lv_label_set_text_fmt(pRow[i][PK_CYCLES], "%d", p.cycles);
-    else lv_label_set_text(pRow[i][PK_CYCLES], DASH);
-    if (!std::isnan(p.soh)) lv_label_set_text_fmt(pRow[i][PK_SOH], "%.0f%%", p.soh);
-    else lv_label_set_text(pRow[i][PK_SOH], DASH);
+    {
+      char t0[16], t1[16], t2[16];
+      fmtTemp(t0, sizeof t0, p.mosC, s.celsius);
+      fmtTemp(t1, sizeof t1, p.cellC[0], s.celsius);
+      fmtTemp(t2, sizeof t2, p.cellC[1], s.celsius);
+      const char* ink = hx(C_INK);
+      if (!std::isnan(p.cellC[0]) && !std::isnan(p.cellC[1]))
+        lv_label_set_text_fmt(pTemps[i], "BMS #%s %s#   cells #%s %s %s#", ink, t0, ink, t1, t2);
+      else lv_label_set_text_fmt(pTemps[i], "BMS #%s %s#   cells #%s %s#", ink, t0, ink, std::isnan(p.cellC[0]) ? t2 : t1);
+      char cy[12], he[12];
+      if (p.cycles >= 0) snprintf(cy, sizeof cy, "%d", p.cycles);
+      else snprintf(cy, sizeof cy, "%s", DASH);
+      if (!std::isnan(p.soh)) snprintf(he, sizeof he, "%.0f%%", p.soh);
+      else snprintf(he, sizeof he, "%s", DASH);
+      lv_label_set_text_fmt(pLife[i], "#%s %s# cycles   health #%s %s#", ink, cy, ink, he);
+    }
     // what the BMS says
     if (p.alarmLevel > 0) {
       lv_label_set_text_fmt(pStatus[i], LV_SYMBOL_WARNING "  %s", p.alarm[0] ? p.alarm : "BMS warning");

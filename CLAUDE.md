@@ -81,8 +81,11 @@ the inverter/charger, loads, tanks and temperatures.
     `:bank`), or any battery with `Voltages/Cell1`. The battery-monitor name skips the single packs. Every screen has a
     **Batteries** page after Battery (owner: "a screen that shows the battery data and how full they are ... all bms data",
     "each battery on a page or scroll down"): how full each is, sharing verdict (`ui::packSharing()`: uneven when a pack
-    carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then a section per battery (scroll
-    down) with cells, balancing, temperatures, cycles, health, BMS status. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
+    carries >15 points more than its share at 5 A+, 0.1 V apart or 10 % SOC apart), then each battery with cells, balancing,
+    temperatures, cycles, health, BMS status. 0.6.1 (owner: "shrink the battery part were cells are so its on one screen
+    without scrolling down"): 7"/4.3" show the packs as cards side by side (two fit with no scrolling; 3-4 make a second
+    row), cells as a short row of bars; knob/4" cards are about 260 px (one line V A W, a row of upright cell bars) and the
+    scroll snaps so each card stops whole in view. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
     `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>`.
   - **Not tested on hardware yet.** Unknowns: the batteries' firmware head byte, whether warning-register bits mean what
     PROTOCOL.md says, the Venus OS battery-monitor choice.
