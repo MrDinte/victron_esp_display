@@ -51,7 +51,7 @@ jobs:
         run: |
           pio pkg install
           pio run -e waveshare_7b -t idedata > /dev/null
-          ENVS="waveshare_7b es3c40p knob18"
+          ENVS="waveshare_7b waveshare_43 es3c40p knob18"
           for e in $ENVS; do (pio run -e $e > build-$e.log 2>&1; echo $? > build-$e.rc) & done
           wait
           fail=0

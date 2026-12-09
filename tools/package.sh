@@ -82,6 +82,7 @@ JSON
 }
 
 package waveshare_7b victouch-7b "$OUT" "Waveshare ESP32-S3-Touch-LCD-7B"
+package waveshare_43 victouch-43 "$OUT/43" "Waveshare ESP32-S3-Touch-LCD-4.3"
 package es3c40p victouch-40 "$OUT/40" "LCDwiki ES3C40P 4.0 inch ESP32-S3 Display"
 package knob18 victouch-knob18 "$OUT/knob18" "Waveshare ESP32-S3-Knob-Touch-LCD-1.8"
 rm -f "$TMPH" "$TMPH.h"

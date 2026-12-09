@@ -19,12 +19,12 @@ the inverter/charger, loads, tanks and temperatures.
   0.5.2 showed no error, only "connecting to VRM..." for ever (on the 4" too): esp-mqtt's task couldn't get its 8 KB
   stack in internal RAM, and `esp_mqtt_client_start()`'s result wasn't checked. The LVGL draw buffers (2 x 30 lines,
   internal RAM, sized by screen width) took 120 KB on the 7" and 58 KB (+38 KB SPI DMA) on the 4", against 43 KB on the
-  knob. 0.5.3: `BUF_LINES` 10 (7") / 20 (4") / 30 (knob), and a failed start says "Not enough memory to start the link
-  to VRM (N KB free)" and retries every 15 s. Not yet confirmed on the real 7"/4".
+  knob. 0.5.3: `BUF_LINES` 10 (7") / 12 (4.3") / 20 (4") / 30 (knob), and a failed start says "Not enough memory to start the link
+  to VRM (N KB free)" and retries every 15 s. **Confirmed on the real 4"** (owner, 2026-12-09: "The 4 in one now
+  connected to the vrm portal"); 7" not yet.
 - **4"**: LCDwiki ES3C40P (sold as "es3c40p-ns", https://lcdwizard.com/boards/lcdwiki-es3c40p), 480x320.
   PlatformIO env `es3c40p` (CMake `GC_BOARD=40`, define `GC_40`, project `victouch-40`, OTA `firmware/40/ota.json`).
-  Added in 0.5.0 (2026-12-09) at the owner's request; it **replaces the 4.3" in the builds and installer**
-  (the GC_43 code is kept but no env builds it). Driver `src/board_40.cpp`:
+  Added in 0.5.0 (2026-12-09) at the owner's request; it replaced the 4.3" in 0.5.0-0.5.3; since 0.5.4 both are built. Driver `src/board_40.cpp`:
   - ST7796S over SPI2 at 40 MHz: SCLK 12, MOSI 11, CS 10, DC 46, no reset pin (EN). Init sequence from LCDwiki's
     `ST7796_Init`. MADCTL 0x28 (landscape; 0.5.0's 0x68, LCDwiki's direction 1, showed everything mirrored and
     taps missed while swipes worked: this glass is mirrored against LCDwiki's generic code). Backlight GPIO45 PWM (LEDC ch 1, timer 3), high = on.
@@ -36,7 +36,8 @@ the inverter/charger, loads, tanks and temperatures.
     320x320 square in the middle, plus 80 px tap arrows at the sides that turn the page (no knob). Fonts are
     swapped one size down (Montserrat 12/36 turned on, eh_num_68/50 made for it).
   - Preview: `BOARD=40 sh sim/build.sh && sh sim/render40.sh` (writes `docs/images/screen-40.png`).
-- **4.3"** (no longer built since 0.5.0): Waveshare ESP32-S3-Touch-LCD-4.3, 800x480 RGB panel, GT911 touch, CH422G expander. PlatformIO env
+- **4.3"** (dropped in 0.5.0, built again since 0.5.4: owner "put the 4.3in waveshare firmware back there as well",
+  so there are four screens): Waveshare ESP32-S3-Touch-LCD-4.3, 800x480 RGB panel, GT911 touch, CH422G expander. PlatformIO env
   `waveshare_43` (CMake `GC_BOARD=43`, define `GC_43`, project `victouch-43`, OTA `firmware/43/ota.json`). Added
   2026-12-08 (owner has one). Same pins, flash (16 MB) and PSRAM (8 MB octal) as the 7B, so it shares
   `board.cpp` (`#ifdef GC_43`), `sdkconfig.defaults` and `partitions.csv`. Timing (from Waveshare's 4.3 demo):
@@ -74,8 +75,7 @@ CC BY-NC.
   screens should be offered the update.
 - Keep answers short and get on with it (owner, 2026-12-08: "stop wasting my time").
 - **Every change goes on every screen** (owner, 2026-12-08: "Always code both round and 7inch and
-  even the 4inch version for every change"): the knob, the 7" and the 4" (once that board exists in
-  the project). Don't ship a feature on one screen only.
+  even the 4inch version for every change"): the knob, the 7", the 4.3" and the 4". Don't ship a feature on one screen only.
 - OTA works the same way as GridCheck: signed, from GitHub Pages, **never auto-installs**. Since 0.3.2
   (owner: "make the red dot appear when updates available and auto check this") it checks at start,
   every hour, 5 min after a failed check and whenever Wi-Fi comes back. The red dot shows on the 7"
@@ -86,6 +86,7 @@ CC BY-NC.
 
 ```
 pio run -e waveshare_7b
+pio run -e waveshare_43
 pio run -e es3c40p
 pio run -e knob18
 ```
@@ -190,7 +191,7 @@ sim/render_round.sh                     # knob
 - The app's project name must match (`victouch` / `victouch-knob18`) and the
   version must be newer, or the update is refused. Rollback is enabled.
 - OTA URLs: `https://mrdinte.github.io/victron_esp_display/firmware/ota.json` (7"),
-  `.../firmware/40/ota.json` (4") and `.../firmware/knob18/ota.json` (knob).
+  `.../firmware/43/ota.json` (4.3"), `.../firmware/40/ota.json` (4") and `.../firmware/knob18/ota.json` (knob).
 
 ## Gotchas
 
