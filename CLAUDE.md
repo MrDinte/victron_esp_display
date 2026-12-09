@@ -259,7 +259,15 @@ Done:
    first test on the real board. Owner deferred ("lets worry about friagate later"): show
    Frigate cameras (possible as snapshots from Frigate's HTTP API `/api/<camera>/latest.jpg`, refreshed every
    second or two; needs the Frigate address and camera names).
-5. Ideas not done yet: alarms page; switching the inverter mode from the screen (`W/` writes exist now
+5. **WattCycle batteries** (owner, 2026-12-09, asked, not started): read the caravan's WattCycle LiFePO4 batteries
+   (Bluetooth BMS). The screen is in the car, away from the caravan, so the plan is a small ESP32-S3 board in the
+   caravan (owner to buy an "ESP32-S3 DevKitC-1 N16R8" or M5Stack AtomS3 Lite): it reads the batteries over BLE and
+   publishes them to the Cerbo's MQTT for the community add-on dbus-mqtt-devices, so they appear in Venus OS, VRM and
+   on every screen. Better if the batteries have a CAN/RS485 port (cable to the Cerbo, no board). Waiting for the
+   model/count. Protocol references: github.com/frabnet/esphome-wattcycle-ble, github.com/Nutz95/WattcycleEsp32Gateway
+   (fixed "HiLink" key, Modbus-like frames; check their licences before reusing code). dbus-serialbattery doesn't list
+   WattCycle. BMSs usually allow one BLE connection at a time (the phone app blocks it).
+6. Ideas not done yet: alarms page; switching the inverter mode from the screen (`W/` writes exist now
    for relays, but the inverter is left alone on purpose: a stray tap could turn it off); local MQTT over TLS (port 8883, for the "Secured"
    profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
    to save the van's mobile data.
