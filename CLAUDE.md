@@ -68,7 +68,8 @@ the inverter/charger, loads, tanks and temperatures.
     One connection per battery; the WattCycle app can't connect meanwhile: phone page button "let go 10 min" (`/pause`).
   - `bridge.cpp`: local MQTT to the GX (same host/port/password settings as the screens; VRM not offered) and the
     community driver **dbus-mqtt-devices** (freakent, MIT, v0.9.0): Status/DBus registration, values through
-    `device/<id>/Proxy`, last will = connected 0. Client id `vtbridge-<mac>`. Services `b1..bn` = each battery
+    `device/<id>/Proxy`, last will = connected 0. Client id `vtbridge_<mac>` (**letters, digits, `_` only**: the driver silently
+    rejects anything else; 0.6.0-0.6.1 used `vtbridge-` and hung at "waiting for dbus-mqtt-devices to answer", fixed 0.6.2). Services `b1..bn` = each battery
     ("WattCycle 1..") and `bank` (2+ packs; sums, sent only while every pack is fresh, for "Battery monitor" without a
     SmartShunt). Never sends CVL/CCL/AllowToCharge. Stale (60 s) packs are sent as nulls.
   - Paths: Soc, Soh, Dc/0/*, Capacity (= remaining Ah, like serial-battery), InstalledCapacity (full Ah), ConsumedAmphours,
