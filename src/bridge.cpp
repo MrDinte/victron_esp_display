@@ -415,7 +415,9 @@ static void sendBank(const wattcycle::PackState* ps, int n, bool allFresh) {
 static void task(void*) {
   uint8_t mac[6] = {};
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  snprintf(clientId, sizeof clientId, "vtbridge-%02x%02x%02x", mac[3], mac[4], mac[5]);
+  // letters, digits and _ only: dbus-mqtt-devices rejects any other client id without a word (0.6.0 used a dash
+  // and was never answered: "connected to the GX, waiting for dbus-mqtt-devices to answer...")
+  snprintf(clientId, sizeof clientId, "vtbridge_%02x%02x%02x", mac[3], mac[4], mac[5]);
   uint32_t seenVersion = 0, lastSend = 0, lastRegister = 0;
   bool wifiUp = false;
   static wattcycle::PackState ps[wattcycle::MAX_PACKS];  // off the stack (about 0.4 KB each)

@@ -49,7 +49,7 @@ struct Switch {
 };
 
 /** One battery with its own BMS: a WattCycle read by the VicTouch battery bridge (DeviceName
- *  "vtbridge-...:b1"), or any battery service on the GX that publishes cell voltages. */
+ *  "vtbridge_...:b1"), or any battery service on the GX that publishes cell voltages. */
 struct Pack {
   char name[24] = "";
   float soc = NAN, soh = NAN;   // %
