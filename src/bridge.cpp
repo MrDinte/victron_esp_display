@@ -12,6 +12,10 @@
 // is no SmartShunt. Nothing that steers chargers (CVL, CCL, allow to charge) is ever sent: the
 // bridge only reports, so a lost Bluetooth link can't stop charging.
 //
+// Bluetooth thermometers (Govee, Inkbird) chosen on the phone page (thermo.h) become temperature services t1, t2...
+// with humidity. dbus-mqtt-devices doesn't add services to a device it already knows, so every
+// time the bridge connects it first says connected 0, then registers what it has now.
+//
 // This file stands in for victron.cpp on the bridge (same functions, for net.cpp and ota.cpp).
 #include <atomic>
 #include <mutex>
@@ -20,6 +24,7 @@
 #include "compat.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "thermo.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
@@ -38,9 +43,14 @@ static std::atomic<bool> registered{false};
 static std::string statusText = "not set up";
 static char clientId[24];
 static std::string portal;
-static int instances[1 + wattcycle::MAX_PACKS];  // bank, b1..b4 (-1 = not given)
+// services: [0] bank, [1..MAX_PACKS] b1.., then t1.. (Govee thermometers)
+static constexpr int T0 = 1 + wattcycle::MAX_PACKS;
+static constexpr int NSVC = T0 + thermo::MAX_SENSORS;
+static int instances[NSVC];                      // -1 = not given
 static int nServices = 0;                        // how many packs were registered
-static bool named[1 + wattcycle::MAX_PACKS];
+static std::vector<thermo::Saved> sensors;        // the thermometers that were registered
+static bool named[NSVC];
+static std::atomic<uint32_t> registerAt{0};      // when to send the Status (after the connected 0)
 static int perSecond[60];
 static uint32_t secStamp[60];
 static volatile bool pauseWanted = false;
@@ -77,12 +87,13 @@ static void counted() {
 
 static const char* serviceId(int i, char* buf) {
   if (i == 0) return "bank";
-  snprintf(buf, 12, "b%d", i);
+  if (i >= T0) snprintf(buf, 12, "t%d", i - T0 + 1);
+  else snprintf(buf, 12, "b%d", i);
   return buf;
 }
 
-/** The Status message: who we are and which batteries we bring (connected 0 = take them away). */
-static std::string statusJson(bool on, int packs) {
+/** The Status message: who we are and which batteries and thermometers we bring (connected 0 = take them away). */
+static std::string statusJson(bool on, int packs, int temps) {
   cJSON* o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "clientId", clientId);
   cJSON_AddNumberToObject(o, "connected", on ? 1 : 0);
@@ -91,6 +102,7 @@ static std::string statusJson(bool on, int packs) {
   char b[12];
   if (packs > 1) cJSON_AddStringToObject(sv, "bank", "battery");
   for (int i = 1; i <= packs; i++) cJSON_AddStringToObject(sv, serviceId(i, b), "battery");
+  for (int i = 0; i < temps; i++) cJSON_AddStringToObject(sv, serviceId(T0 + i, b), "temperature");
   char* t = cJSON_PrintUnformatted(o);
   std::string s = t ? t : "";
   cJSON_free(t);
@@ -101,7 +113,7 @@ static std::string statusJson(bool on, int packs) {
 static void registerNow() {
   if (!client) return;
   const std::string t = std::string("device/") + clientId + "/Status";
-  esp_mqtt_client_publish(client, t.c_str(), statusJson(true, nServices).c_str(), 0, 1, 0);
+  esp_mqtt_client_publish(client, t.c_str(), statusJson(true, nServices, (int)sensors.size()).c_str(), 0, 1, 0);
   counted();
   setStatus("connected to the GX, waiting for dbus-mqtt-devices to answer...");
 }
@@ -116,7 +128,7 @@ static void onDbus(const char* data, int len) {
     std::lock_guard<std::mutex> g(lock);
     portal = pid->valuestring;
     char b[12];
-    for (int i = 0; i <= wattcycle::MAX_PACKS; i++) {
+    for (int i = 0; i < NSVC; i++) {
       const cJSON* n = cJSON_GetObjectItem(inst, serviceId(i, b));
       instances[i] = cJSON_IsNumber(n) ? n->valueint : -1;
       named[i] = false;
@@ -136,7 +148,12 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
       registered = false;
       const std::string t = std::string("device/") + clientId + "/DBus";
       esp_mqtt_client_subscribe(client, t.c_str(), 0);
-      registerNow();
+      // forget what the GX knew about us (it keeps a device's old list of services), then register
+      const std::string st = std::string("device/") + clientId + "/Status";
+      const std::string off = statusJson(false, nServices, (int)sensors.size());
+      esp_mqtt_client_publish(client, st.c_str(), off.c_str(), 0, 1, 0);
+      registerAt = millis() + 2000;
+      setStatus("connected to the GX, registering...");
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
@@ -177,12 +194,13 @@ static void startClient(const Settings& s) {
     return;
   }
   nServices = std::min<int>(std::max<int>(s.packCount, 1), wattcycle::MAX_PACKS);
+  sensors = thermo::parseSaved(s.thermometers);
   static std::string host, user, pass, will;
   host = s.host;
   user = s.mqttUser;
   pass = s.mqttPass;
   if (!pass.empty() && user.empty()) user = "victouch";
-  will = statusJson(false, nServices);
+  will = statusJson(false, nServices, (int)sensors.size());
   static std::string willTopic;
   willTopic = std::string("device/") + clientId + "/Status";
   esp_mqtt_client_config_t c = {};
@@ -412,6 +430,38 @@ static void sendBank(const wattcycle::PackState* ps, int n, bool allFresh) {
   cJSON_Delete(o);
 }
 
+/** One Bluetooth thermometer (nulls when it hasn't been heard for a while). */
+static void sendSensor(int i, uint32_t now) {
+  const int k = T0 + i;
+  const int inst = instances[k];
+  if (inst < 0 || !client) return;
+  const thermo::Saved& g = sensors[i];
+  thermo::Sensor x;
+  const bool fresh = thermo::find(g.addr.c_str(), x) && x.updatedMs && now - x.updatedMs < thermo::STALE_MS;
+  cJSON* o = cJSON_CreateObject();
+  char tp[64];
+  snprintf(tp, sizeof tp, "W/%s/temperature/%d", portal.c_str(), inst);
+  cJSON_AddStringToObject(o, "topicPath", tp);
+  cJSON* v = cJSON_AddObjectToObject(o, "values");
+  if (!named[k]) {
+    // the name and type set on the bridge's page (sent once per registration: one renamed on the GX keeps that name till then)
+    cJSON_AddStringToObject(v, "CustomName", g.name.empty() ? "Thermometer" : g.name.c_str());
+    cJSON_AddNumberToObject(v, "TemperatureType", g.type);
+  }
+  const float f = fresh ? 1 : NAN;
+  cJSON_AddNumberToObject(v, "Status", fresh ? 0 : 1);
+  num(v, "Temperature", x.tempC * f, 1);
+  if (!fresh || !std::isnan(x.humidity)) num(v, "Humidity", x.humidity * f, 1);  // left out for one without a humidity sensor
+  cJSON_AddNumberToObject(v, "Alarms/LowBattery", fresh && x.battery >= 0 && x.battery <= 15 ? 1 : 0);
+  char* t = cJSON_PrintUnformatted(o);
+  if (t) {
+    const std::string topic = std::string("device/") + clientId + "/Proxy";
+    if (esp_mqtt_client_publish(client, topic.c_str(), t, 0, 0, 0) >= 0) counted(), named[k] = true;
+    cJSON_free(t);
+  }
+  cJSON_Delete(o);
+}
+
 static void task(void*) {
   uint8_t mac[6] = {};
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
@@ -438,9 +488,12 @@ static void task(void*) {
     if (!wifi && wifiUp) stopClient(), setStatus("not on Wi-Fi");
     wifiUp = wifi;
     if (!registered) {
+      // just connected: register once the connected 0 has gone through
+      const uint32_t at = registerAt;
+      if (up && at && (int32_t)(now - at) >= 0) registerAt = 0, lastRegister = now, registerNow();
       // dbus-mqtt-devices not answering: ask again now and then (it may have restarted)
-      if (up && now - lastRegister > 30000) lastRegister = now, registerNow();
-      if (up && now - lastRegister > 20000)
+      if (up && !registerAt && now - lastRegister > 30000) lastRegister = now, registerNow();
+      if (up && !registerAt && now - lastRegister > 20000)
         setStatus("connected to the GX, but dbus-mqtt-devices doesn't answer: is it installed? (see the install page)");
       continue;
     }
@@ -454,6 +507,7 @@ static void task(void*) {
       sendPack(i + 1, ps[i], fresh);
     }
     if (n == nServices) sendBank(ps, n, allFresh);
+    for (int i = 0; i < (int)sensors.size(); i++) sendSensor(i, now);
   }
 }
 
