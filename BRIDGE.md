@@ -1,0 +1,81 @@
+# Battery bridge: owner's guide
+
+The bridge is a small ESP32-S3 board in the caravan. It reads the WattCycle batteries and the
+Bluetooth thermometers and sends them to the Cerbo GX. From there they show in Venus OS, in VRM
+(with graphs) and on every VicTouch screen.
+
+Install page: https://mrdinte.github.io/victron_esp_display/ (step 6). The USB installer needs a
+computer with Chrome or Edge; it doesn't work on an iPad.
+
+## Where things stand (2026-12-10)
+
+- Bridge firmware **0.6.3** is published (WattCycle batteries, Inkbird and Govee thermometers).
+- For now it runs on the **7" screen's board** as a test, until the new dev board arrives.
+- The Cerbo side is done: dbus-mqtt-devices was installed over SSH with the one-line command below.
+- Still to confirm: the WattCycle batteries showing on the Cerbo (0.6.2 fixed "waiting for
+  dbus-mqtt-devices to answer"), and the 3 Inkbird IBS-TH2 thermometers (not arrived yet).
+
+## Moving the bridge from the 7" to the new dev board
+
+1. **Note the battery addresses**: on the 7" bridge's page, write down the two WattCycle Bluetooth
+   addresses, so the new board reads the same batteries.
+2. **Unplug the 7"**: a battery takes one Bluetooth connection at a time, so two bridges can't run
+   at once. About a minute after it goes off, the Cerbo drops its battery devices by itself.
+3. **Install the bridge on the new board**: plug it into the computer, open the install page,
+   **6. WattCycle batteries**, **Install the battery bridge**. If it isn't found: hold **BOOT**, tap
+   **RST**, let go, try again. If the board has two USB-C ports, try the other one.
+4. **Set it up**: on your phone join the Wi-Fi **VicTouch-Bridge**. Enter the caravan Wi-Fi, the
+   Cerbo's IP address (and the GX password if you use one), 2 batteries, paste the two addresses, Save.
+5. **On the Cerbo**: the new bridge counts as a new device, so the batteries come back as
+   WattCycle 1, 2 and WattCycle bank. If **WattCycle bank** was chosen under
+   **Settings → System setup → Battery monitor**, choose it again. The SSH installer doesn't need
+   to run again.
+6. **Put the 7" back to being a screen**: plug it into the computer and use the 7" install button
+   (step 1) on the same page. Every board keeps its settings in the same place and the installer
+   doesn't erase them, so it should come back on your Wi-Fi and pointed at the Cerbo. If not, join
+   **VicTouch-Setup** and enter them again.
+
+After that, both boards update over the air as usual (Firmware → Check → Install on the bridge's page).
+
+## Finding the bridge's page
+
+There is no `.local` name. Look in the router's list of devices for **victouch-bridge** (or use an
+app like Fing) and open its IP address. `http://victouch-bridge` may work on some routers.
+
+## Bluetooth thermometers (3x Inkbird IBS-TH2: electrics, fridge, van/AC)
+
+1. Put a battery in each. No pairing; the Inkbird app keeps working.
+2. On the bridge's page, card **Bluetooth thermometers**: they show as "Inkbird IBS-TH2" with the
+   temperature within about a minute (reload the page).
+3. To tell which is which, warm one in your hand and watch its reading go up.
+4. Tick them, name them (Electrics, Fridge, Van), set the fridge one to **Fridge**, Save.
+5. They appear on the Cerbo as temperature sensors, in VRM with graphs, and on the screens'
+   Sensors page, updated about every 30 seconds. Humidity shows only if your IBS-TH2s have the
+   humidity sensor (it is sold with or without).
+
+Also supported: Inkbird IBS-TH, and Govee H5072, H5074, H5075, H5100-H5105, H5174, H5177, H5179.
+Up to 6 thermometers.
+
+## WattCycle phone app
+
+A WattCycle battery takes one Bluetooth connection at a time. While the bridge reads it, the app
+can't connect: press **Let the WattCycle app connect (10 min)** on the bridge's page first.
+
+## Cerbo side (once, already done)
+
+Over SSH on the GX (**Settings → General → Access level → Superuser**, set a root password, then
+**SSH on LAN**):
+
+```
+ssh root@<GX IP address>
+wget -qO - https://mrdinte.github.io/victron_esp_display/cerbo/install.sh | sh
+```
+
+Run it again after a Venus OS update if the battery cells stop showing.
+
+## If something's wrong
+
+- "waiting for dbus-mqtt-devices to answer": the add-on isn't running; run the SSH command again.
+- "can't reach the GX device": check the Cerbo's IP address, and that MQTT access is on.
+- A thermometer says "not heard yet": check its battery and move it closer to the bridge.
+- Hold the bridge's **BOOT** button for 5 seconds to wipe all its settings (Wi-Fi too).
