@@ -12,7 +12,7 @@
 // is no SmartShunt. Nothing that steers chargers (CVL, CCL, allow to charge) is ever sent: the
 // bridge only reports, so a lost Bluetooth link can't stop charging.
 //
-// Govee thermometers chosen on the phone page (govee.h) become temperature services t1, t2...
+// Bluetooth thermometers (Govee, Inkbird) chosen on the phone page (thermo.h) become temperature services t1, t2...
 // with humidity. dbus-mqtt-devices doesn't add services to a device it already knows, so every
 // time the bridge connects it first says connected 0, then registers what it has now.
 //
@@ -24,7 +24,7 @@
 #include "compat.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "govee.h"
+#include "thermo.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
@@ -45,10 +45,10 @@ static char clientId[24];
 static std::string portal;
 // services: [0] bank, [1..MAX_PACKS] b1.., then t1.. (Govee thermometers)
 static constexpr int T0 = 1 + wattcycle::MAX_PACKS;
-static constexpr int NSVC = T0 + govee::MAX_SENSORS;
+static constexpr int NSVC = T0 + thermo::MAX_SENSORS;
 static int instances[NSVC];                      // -1 = not given
 static int nServices = 0;                        // how many packs were registered
-static std::vector<govee::Saved> sensors;        // the thermometers that were registered
+static std::vector<thermo::Saved> sensors;        // the thermometers that were registered
 static bool named[NSVC];
 static std::atomic<uint32_t> registerAt{0};      // when to send the Status (after the connected 0)
 static int perSecond[60];
@@ -194,7 +194,7 @@ static void startClient(const Settings& s) {
     return;
   }
   nServices = std::min<int>(std::max<int>(s.packCount, 1), wattcycle::MAX_PACKS);
-  sensors = govee::parseSaved(s.goveeSensors);
+  sensors = thermo::parseSaved(s.thermometers);
   static std::string host, user, pass, will;
   host = s.host;
   user = s.mqttUser;
@@ -430,14 +430,14 @@ static void sendBank(const wattcycle::PackState* ps, int n, bool allFresh) {
   cJSON_Delete(o);
 }
 
-/** One Govee thermometer (nulls when it hasn't been heard for a while). */
+/** One Bluetooth thermometer (nulls when it hasn't been heard for a while). */
 static void sendSensor(int i, uint32_t now) {
   const int k = T0 + i;
   const int inst = instances[k];
   if (inst < 0 || !client) return;
-  const govee::Saved& g = sensors[i];
-  govee::Sensor x;
-  const bool fresh = govee::find(g.addr.c_str(), x) && x.updatedMs && now - x.updatedMs < govee::STALE_MS;
+  const thermo::Saved& g = sensors[i];
+  thermo::Sensor x;
+  const bool fresh = thermo::find(g.addr.c_str(), x) && x.updatedMs && now - x.updatedMs < thermo::STALE_MS;
   cJSON* o = cJSON_CreateObject();
   char tp[64];
   snprintf(tp, sizeof tp, "W/%s/temperature/%d", portal.c_str(), inst);
@@ -445,13 +445,13 @@ static void sendSensor(int i, uint32_t now) {
   cJSON* v = cJSON_AddObjectToObject(o, "values");
   if (!named[k]) {
     // the name and type set on the bridge's page (sent once per registration: one renamed on the GX keeps that name till then)
-    cJSON_AddStringToObject(v, "CustomName", g.name.empty() ? "Govee" : g.name.c_str());
+    cJSON_AddStringToObject(v, "CustomName", g.name.empty() ? "Thermometer" : g.name.c_str());
     cJSON_AddNumberToObject(v, "TemperatureType", g.type);
   }
   const float f = fresh ? 1 : NAN;
   cJSON_AddNumberToObject(v, "Status", fresh ? 0 : 1);
   num(v, "Temperature", x.tempC * f, 1);
-  num(v, "Humidity", x.humidity * f, 1);
+  if (!fresh || !std::isnan(x.humidity)) num(v, "Humidity", x.humidity * f, 1);  // left out for one without a humidity sensor
   cJSON_AddNumberToObject(v, "Alarms/LowBattery", fresh && x.battery >= 0 && x.battery <= 15 ? 1 : 0);
   char* t = cJSON_PrintUnformatted(o);
   if (t) {

@@ -1,11 +1,11 @@
-// PC test of the Govee advert decoding with adverts captured from real sensors
-// (from the govee-ble project's tests, MIT). Run: sh tools/test_wattcycle.sh
+// PC test of the Govee and Inkbird advert decoding with adverts captured from real sensors
+// (from the govee-ble and inkbird-ble projects' tests, MIT). Run: sh tools/test_wattcycle.sh
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 
-#include "../src/govee_proto.h"
-using namespace govee;
+#include "../src/thermo_proto.h"
+using namespace thermo;
 
 static bool near(float a, float b) { return a - b < 0.01f && b - a < 0.01f; }
 
@@ -52,11 +52,27 @@ int main() {
   char name[24];
   r = parseAdvert(adv, sizeof adv, name, sizeof name);
   assert(r.ok && near(r.tempC, 21.6f) && !strcmp(name, "GVH5075_2762"));
-  assert(isGoveeName(name) && modelOf(name) == "H5075");
-  assert(modelOf("Govee_H5179_3CD5") == "H5179" && modelOf("GV5179_6319") == "GV5179" && !isGoveeName("XDZN_001_EF2F"));
+  assert(isThermoName(name) && modelOf(name) == "H5075");
+  assert(modelOf("Govee_H5179_3CD5") == "H5179" && modelOf("GV5179_6319") == "GV5179" && !isThermoName("XDZN_001_EF2F"));
   const uint8_t broken[] = {0x05, 0x09, 'G', 'V'};  // a field longer than the packet
   r = parseAdvert(broken, sizeof broken, name, sizeof name);
   assert(!r.ok && !name[0]);
+
+  // Inkbird IBS-TH2 ("tps", temperature only): 21.2 C, no humidity, battery 13 %
+  const uint8_t tps[] = {0x04, 0x09, 't', 'p', 's', 0x0A, 0xFF, 0x48, 0x08, 0x00, 0x00, 0x00, 0xC6, 0x6E, 0x0D, 0x06};
+  r = parseAdvert(tps, sizeof tps, name, sizeof name);
+  assert(r.ok && near(r.tempC, 21.2f) && r.humidity != r.humidity && r.battery == 13 && !strcmp(name, "tps"));
+  assert(isThermoName("tps") && modelOf("tps") == "IBS-TH2" && !strcmp(brandOf("tps"), "Inkbird") && !strcmp(brandOf("GVH5075_1"), "Govee"));
+  // IBS-TH ("sps"): 20.44 C, 48.07 %, 86 %; the name heard in an earlier packet
+  const uint8_t sps[] = {0x0A, 0xFF, 0xFC, 0x07, 0xC7, 0x12, 0x00, 0xC8, 0x3D, 0x56, 0x06};
+  r = parseAdvert(sps, sizeof sps, name, sizeof name, "sps");
+  assert(r.ok && near(r.tempC, 20.44f) && near(r.humidity, 48.07f) && r.battery == 86 && !name[0]);
+  // the same bytes from a device not called sps/tps are not a Govee reading either
+  assert(!parseAdvert(sps, sizeof sps, name, sizeof name).ok);
+  // below zero: -4.4 C (0xFE48)
+  const uint8_t cold[] = {0x48, 0xFE, 0x10, 0x27, 0x00, 0x00, 0x00, 0x50, 0x06};
+  r = parseInkbird(cold, sizeof cold);
+  assert(r.ok && near(r.tempC, -4.4f) && near(r.humidity, 100.0f) && r.battery == 80);
 
   // the saved-sensors setting
   auto v = parseSaved("A4:C1:38:DD:DB:F8=Fridge=1;a4:c1:38:00:11:22=Out;side=2;bad=x=1;a4:c1:38:dd:db:f8=again=2");
@@ -65,6 +81,6 @@ int main() {
   v[1].name = " In=si;de ";
   assert(formatSaved(v) == "a4:c1:38:dd:db:f8=Fridge=1;a4:c1:38:00:11:22=Inside=2");
   assert(parseSaved(formatSaved(v)).size() == 2 && parseSaved("").empty());
-  printf("govee adverts: all good\n");
+  printf("thermometer adverts: all good\n");
   return 0;
 }

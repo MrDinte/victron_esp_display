@@ -1,11 +1,13 @@
-// Govee advert decoding (see govee_proto.h).
-#include "govee_proto.h"
+// Govee and Inkbird advert decoding (see thermo_proto.h).
+#include "thermo_proto.h"
 
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
-namespace govee {
+namespace thermo {
 
 static bool packed(const uint8_t* p, uint8_t batt, Reading& r) {
   uint32_t v = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
@@ -46,34 +48,57 @@ Reading parseMfg(const uint8_t* mfg, size_t len) {
   return r;
 }
 
-Reading parseAdvert(const uint8_t* adv, size_t len, char* name, size_t nameSize) {
+Reading parseInkbird(const uint8_t* d, size_t len) {
+  Reading r;
+  if (len != 9) return r;
+  const int16_t t = (int16_t)(d[0] | d[1] << 8);
+  const uint16_t h = (uint16_t)(d[2] | d[3] << 8);
+  r.tempC = t / 100.0f;
+  r.humidity = h == 0 || h == 0xFFFF ? NAN : h / 100.0f;
+  r.battery = d[7];
+  r.ok = r.tempC >= -40 && r.tempC <= 100 && (std::isnan(r.humidity) || r.humidity <= 100) && r.battery <= 100;
+  return r;
+}
+
+Reading parseAdvert(const uint8_t* adv, size_t len, char* name, size_t nameSize, const char* knownName) {
   Reading best;
-  if (name && nameSize) name[0] = 0;
-  size_t i = 0;
-  while (i < len) {
+  char own[24] = "";
+  // the name first (it can come after the data in the packet)
+  for (size_t i = 0; i < len;) {
     const size_t fl = adv[i];
     if (!fl || i + 1 + fl > len) break;
     const uint8_t type = adv[i + 1];
-    const uint8_t* v = adv + i + 2;
-    const size_t vl = fl - 1;
-    if ((type == 0x08 || type == 0x09) && name && nameSize) {
-      const size_t k = vl < nameSize - 1 ? vl : nameSize - 1;
-      memcpy(name, v, k);
-      name[k] = 0;
-    } else if (type == 0xFF && !best.ok) {
-      best = parseMfg(v, vl);  // there can be more than one (an iBeacon too)
+    if (type == 0x08 || type == 0x09) {
+      const size_t vl = fl - 1, k = vl < sizeof own - 1 ? vl : sizeof own - 1;
+      memcpy(own, adv + i + 2, k);
+      own[k] = 0;
     }
+    i += 1 + fl;
+  }
+  if (name && nameSize) snprintf(name, nameSize, "%s", own);
+  const bool inkbird = isInkbirdName(own[0] ? own : knownName);
+  for (size_t i = 0; i < len;) {
+    const size_t fl = adv[i];
+    if (!fl || i + 1 + fl > len) break;
+    if (adv[i + 1] == 0xFF && !best.ok)  // there can be more than one (an iBeacon too)
+      best = inkbird ? parseInkbird(adv + i + 2, fl - 1) : parseMfg(adv + i + 2, fl - 1);
     i += 1 + fl;
   }
   return best;
 }
 
-bool isGoveeName(const char* n) {
-  return n && (!strncmp(n, "GVH5", 4) || !strncmp(n, "GV5", 3) || !strncmp(n, "Govee_H5", 8) || !strncmp(n, "B5178", 5));
+bool isInkbirdName(const char* n) { return n && (!strcmp(n, "tps") || !strcmp(n, "sps")); }
+
+bool isThermoName(const char* n) {
+  return n && (isInkbirdName(n) || !strncmp(n, "GVH5", 4) || !strncmp(n, "GV5", 3) || !strncmp(n, "Govee_H5", 8) || !strncmp(n, "B5178", 5));
 }
+
+const char* brandOf(const char* n) { return isInkbirdName(n) ? "Inkbird" : "Govee"; }
 
 std::string modelOf(const char* n) {
   if (!n) return "";
+  if (!strcmp(n, "tps")) return "IBS-TH2";
+  if (!strcmp(n, "sps")) return "IBS-TH";
   const char* p = strstr(n, "H5");
   if (!p) p = strstr(n, "V5") ? strstr(n, "V5") + 1 : nullptr;
   if (!p) return "";
@@ -127,4 +152,4 @@ std::string formatSaved(const std::vector<Saved>& v) {
   return s;
 }
 
-}  // namespace govee
+}  // namespace thermo

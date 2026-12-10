@@ -129,7 +129,7 @@ wget -qO - https://mrdinte.github.io/victron_esp_display/cerbo/install.sh | sh</
       <li>It installs dbus-mqtt-devices and adds the extra battery values (cells, temperatures, BMS alarms). Run it again after a Venus OS update if the cells stop showing.</li>
       <li>Each battery appears as <b>WattCycle 1</b>, <b>WattCycle 2</b>..., and with two or more also <b>WattCycle bank</b> (all of them together). No SmartShunt? Choose <b>WattCycle bank</b> under <b>Settings → System setup → Battery monitor</b>.</li>
       <li>The bridge only reports. It never sends charge limits, so losing Bluetooth can't stop your chargers.</li>
-      <li><b>Govee thermometers</b> (H5075, H5074, H5100-H5105, H5174, H5177, H5179...): the bridge hears them too. Tick them on its page, give each a name (Fridge, Inside, Outside) and Save. They show on the GX as temperature sensors with humidity, in VRM with graphs, and on the screens' Sensors page. No pairing; the Govee app keeps working.</li>
+      <li><b>Bluetooth thermometers</b>: Inkbird IBS-TH2 / IBS-TH and Govee (H5075, H5074, H5100-H5105, H5174, H5177, H5179...). The bridge hears them too. Tick them on its page under <b>Bluetooth thermometers</b>, give each a name (Fridge, Electrics, Inside) and Save. They show on the GX as temperature sensors (with humidity when they have it), in VRM with graphs, and on the screens' Sensors page. No pairing; their phone apps keep working.</li>
     </ol>
   </section>
 </main>

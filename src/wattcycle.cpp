@@ -16,7 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "govee.h"
+#include "thermo.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "net.h"
@@ -35,7 +35,7 @@ static constexpr int WARN_EVERY = 6;          // warnings every 6th poll (30 s)
 static constexpr uint32_t ANSWER_MS = 3000;   // wait this long for an answer
 static constexpr uint32_t SCAN_MS = 8000;     // one look round
 static constexpr uint32_t SCAN_GAP_MS = 20000;
-static constexpr uint32_t GOVEE_GAP_MS = 20000;  // listen for Govee thermometers this often when some are chosen
+static constexpr uint32_t THERMO_GAP_MS = 20000;  // listen for Govee thermometers this often when some are chosen
 static constexpr uint32_t LOOK_GAP_MS = 60000;   // and this often when none are (for the phone page's list)
 
 struct Slot {
@@ -270,7 +270,7 @@ static int onScan(struct ble_gap_event* ev, void*) {
   if (ev->type != BLE_GAP_EVENT_DISC) return 0;
   char a[18];
   addrStr(ev->disc.addr, a);
-  govee::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
+  thermo::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
   struct ble_hs_adv_fields f;
   if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) || !f.name || !f.name_len) return 0;
   char name[24];
@@ -456,7 +456,7 @@ static void task(void*) {
     bool busy = scanning;
     for (int i = 0; i < nSlots; i++) busy = busy || slots[i].connecting;
     // Govee thermometers are only heard while looking round
-    const bool goveeDue = !lastScanEnd || now - lastScanEnd > (st.goveeSensors.empty() ? LOOK_GAP_MS : GOVEE_GAP_MS);
+    const bool thermoDue = !lastScanEnd || now - lastScanEnd > (st.thermometers.empty() ? LOOK_GAP_MS : THERMO_GAP_MS);
     // paused for the phone app (the thermometers are still listened to)
     if (pauseUntil && (int32_t)(now - pauseUntil) >= 0) pauseUntil = 0;
     if (pauseUntil) {
@@ -464,13 +464,13 @@ static void task(void*) {
         if (slots[i].conn != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(slots[i].conn, BLE_ERR_REM_USER_CONN_TERM);
         setLink(slots[i], Link::Paused);
       }
-      if (goveeDue && !busy) startScan();
+      if (thermoDue && !busy) startScan();
       continue;
     }
     // look round when batteries are missing or not yet seen, or for the thermometers
     bool needScan = nSlots < st.packCount;
     for (int i = 0; i < nSlots; i++) needScan = needScan || (!slots[i].typeKnown && slots[i].conn == BLE_HS_CONN_HANDLE_NONE);
-    if (goveeDue && !busy) {
+    if (thermoDue && !busy) {
       startScan();
       continue;
     }

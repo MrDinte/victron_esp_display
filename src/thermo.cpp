@@ -1,5 +1,5 @@
-// Govee thermometers heard nearby (see govee.h).
-#include "govee.h"
+// Bluetooth thermometers heard nearby (see thermo.h).
+#include "thermo.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,7 +8,7 @@
 
 #include "compat.h"
 
-namespace govee {
+namespace thermo {
 
 static constexpr int TABLE = 16;
 static std::mutex lock;
@@ -16,13 +16,14 @@ static Sensor table[TABLE];
 
 void heard(const char* addr, int rssi, const uint8_t* adv, size_t len) {
   char name[24];
-  const Reading r = parseAdvert(adv, len, name, sizeof name);
-  if (!r.ok && !isGoveeName(name)) return;
   const uint32_t now = millis() | 1;
   std::lock_guard<std::mutex> g(lock);
   Sensor* s = nullptr;
   for (Sensor& x : table)
     if (!strcmp(x.addr, addr)) s = &x;
+  // an Inkbird is only known by its name, which may have come in an earlier packet
+  const Reading r = parseAdvert(adv, len, name, sizeof name, s ? s->name : "");
+  if (!r.ok && !isThermoName(name)) return;
   if (!s) {
     // a free row, or the one not heard for longest
     s = &table[0];
@@ -68,4 +69,4 @@ bool find(const char* addr, Sensor& out) {
   return false;
 }
 
-}  // namespace govee
+}  // namespace thermo
