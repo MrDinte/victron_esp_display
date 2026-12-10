@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "govee.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "net.h"
@@ -34,6 +35,8 @@ static constexpr int WARN_EVERY = 6;          // warnings every 6th poll (30 s)
 static constexpr uint32_t ANSWER_MS = 3000;   // wait this long for an answer
 static constexpr uint32_t SCAN_MS = 8000;     // one look round
 static constexpr uint32_t SCAN_GAP_MS = 20000;
+static constexpr uint32_t GOVEE_GAP_MS = 20000;  // listen for Govee thermometers this often when some are chosen
+static constexpr uint32_t LOOK_GAP_MS = 60000;   // and this often when none are (for the phone page's list)
 
 struct Slot {
   PackState pub;              // what packs() hands out
@@ -265,13 +268,14 @@ static int onScan(struct ble_gap_event* ev, void*) {
     return 0;
   }
   if (ev->type != BLE_GAP_EVENT_DISC) return 0;
+  char a[18];
+  addrStr(ev->disc.addr, a);
+  govee::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
   struct ble_hs_adv_fields f;
   if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) || !f.name || !f.name_len) return 0;
   char name[24];
   snprintf(name, sizeof name, "%.*s", (int)std::min<int>(f.name_len, sizeof name - 1), (const char*)f.name);
   if (strncmp(name, "XDZN", 4) && strncmp(name, "WT", 2)) return 0;
-  char a[18];
-  addrStr(ev->disc.addr, a);
   std::lock_guard<std::mutex> g(lock);
   bool found = false;
   for (size_t i = 0; i < seen.size(); i++)
@@ -303,7 +307,9 @@ static void startScan() {
   if (scanning || ble_gap_disc_active()) return;
   struct ble_gap_disc_params p = {};
   p.passive = 0;  // names are often in the scan response
-  p.filter_duplicates = 1;
+  // every advert, not just the first from each device: a Govee sends its name and its
+  // reading in different packets, and a reading is wanted from every look round
+  p.filter_duplicates = 0;
   p.itvl = 0x50;
   p.window = 0x30;
   if (ble_gap_disc(ownAddrType, SCAN_MS, &p, onScan, nullptr) == 0) scanning = true;
@@ -447,20 +453,27 @@ static void task(void*) {
       slotsFor = st.packAddrs;
       syncSlots(st.packAddrs);
     }
-    // paused for the phone app
+    bool busy = scanning;
+    for (int i = 0; i < nSlots; i++) busy = busy || slots[i].connecting;
+    // Govee thermometers are only heard while looking round
+    const bool goveeDue = !lastScanEnd || now - lastScanEnd > (st.goveeSensors.empty() ? LOOK_GAP_MS : GOVEE_GAP_MS);
+    // paused for the phone app (the thermometers are still listened to)
     if (pauseUntil && (int32_t)(now - pauseUntil) >= 0) pauseUntil = 0;
     if (pauseUntil) {
       for (int i = 0; i < nSlots; i++) {
         if (slots[i].conn != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(slots[i].conn, BLE_ERR_REM_USER_CONN_TERM);
         setLink(slots[i], Link::Paused);
       }
+      if (goveeDue && !busy) startScan();
       continue;
     }
-    // look round when batteries are missing or not yet seen
+    // look round when batteries are missing or not yet seen, or for the thermometers
     bool needScan = nSlots < st.packCount;
     for (int i = 0; i < nSlots; i++) needScan = needScan || (!slots[i].typeKnown && slots[i].conn == BLE_HS_CONN_HANDLE_NONE);
-    bool busy = scanning;
-    for (int i = 0; i < nSlots; i++) busy = busy || slots[i].connecting;
+    if (goveeDue && !busy) {
+      startScan();
+      continue;
+    }
     if (!scanning && lastScanEnd && nSlots < st.packCount) adoptNearby(st);
     if (needScan && !busy && (!lastScanEnd || now - lastScanEnd > SCAN_GAP_MS)) {
       startScan();

@@ -3,7 +3,7 @@ FILE(GLOB_RECURSE app_sources ${CMAKE_SOURCE_DIR}/src/*.c ${CMAKE_SOURCE_DIR}/sr
 # The 4" (40) uses the round knob's pages (ui_round.cpp), scaled to fit (ui_scale.h).
 set(wide_ui ${CMAKE_SOURCE_DIR}/src/ui.cpp ${CMAKE_SOURCE_DIR}/src/ui_pages.cpp ${CMAKE_SOURCE_DIR}/src/ui_wifi.cpp)
 # The battery bridge has no screen: its own main, the Bluetooth reader and the GX sender instead.
-set(bridge_only ${CMAKE_SOURCE_DIR}/src/main_bridge.cpp ${CMAKE_SOURCE_DIR}/src/bridge.cpp ${CMAKE_SOURCE_DIR}/src/wattcycle.cpp)
+set(bridge_only ${CMAKE_SOURCE_DIR}/src/main_bridge.cpp ${CMAKE_SOURCE_DIR}/src/bridge.cpp ${CMAKE_SOURCE_DIR}/src/wattcycle.cpp ${CMAKE_SOURCE_DIR}/src/govee.cpp)
 if(GC_BOARD STREQUAL "bridge")
   list(FILTER app_sources EXCLUDE REGEX "/src/(board|ui|main\\.cpp|victron\\.cpp|data\\.cpp|fonts/)")
 elseif(GC_BOARD STREQUAL "knob18")

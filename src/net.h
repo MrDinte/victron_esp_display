@@ -45,6 +45,7 @@ struct Settings {
   // battery bridge only (wattcycle.h): the WattCycle batteries to read
   std::string packAddrs;        // "aa:bb:cc:dd:ee:ff,..." in order (b1, b2...); filled in by itself when empty
   uint8_t packCount = 2;        // how many batteries there are
+  std::string goveeSensors;     // Govee thermometers to pass on: "aa:bb:cc:dd:ee:ff=Name=type;..." (govee_proto.h)
 };
 
 static constexpr int PALETTES = 4;

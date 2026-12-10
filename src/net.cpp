@@ -9,6 +9,7 @@
 #ifndef GC_BRIDGE
 #include "board.h"
 #else
+#include "govee.h"
 #include "wattcycle.h"
 #endif
 #include "esp_http_server.h"
@@ -174,6 +175,7 @@ static void load() {
   S.packAddrs = getStr(h, "packs", "");
   nvs_get_u8(h, "npacks", &S.packCount);
   if (S.packCount < 1 || S.packCount > 4) S.packCount = 2;
+  S.goveeSensors = getStr(h, "gvs", "");
   nvs_close(h);
 }
 
@@ -209,6 +211,7 @@ static void save() {
   nvs_set_str(h, "updurl", S.updateUrl.c_str());
   nvs_set_str(h, "packs", S.packAddrs.c_str());
   nvs_set_u8(h, "npacks", S.packCount);
+  nvs_set_str(h, "gvs", S.goveeSensors.c_str());
   nvs_commit(h);
   nvs_close(h);
   version = version + 1;
@@ -435,6 +438,54 @@ static std::string batteriesCard(const Settings& s) {
        "<p class=help>A WattCycle battery takes one Bluetooth connection at a time. While the bridge is reading it, the phone app can't connect.</p></div>";
   return h;
 }
+
+/** What a Govee thermometer says now, in a few words. */
+static std::string goveeNow(const govee::Sensor& x) {
+  if (!x.updatedMs) return "heard, no reading yet";
+  const uint32_t age = (millis() - x.updatedMs) / 1000;
+  std::string t = fmt("%.1f C", x.tempC) + ", " + fmt("%.0f %%", x.humidity);
+  if (x.battery >= 0) t += ", battery " + std::to_string(x.battery) + " %";
+  t += age < 60 ? ", " + std::to_string(age) + " s ago" : ", " + std::to_string(age / 60) + " min ago";
+  return t;
+}
+
+static std::string goveeCard(const Settings& s) {
+  static const char* TYPES[] = {"Battery", "Fridge", "Other (generic)"};
+  const std::vector<govee::Saved> saved = govee::parseSaved(s.goveeSensors);
+  std::string h = "<div class=card><h2>Govee thermometers</h2>";
+  if (saved.empty()) h += "<p class=help>None chosen yet. Tick the ones to pass on to the GX below, then Save.</p>";
+  for (size_t i = 0; i < saved.size(); i++) {
+    const govee::Saved& g = saved[i];
+    govee::Sensor x;
+    const bool heard = govee::find(g.addr.c_str(), x);
+    const bool fresh = heard && x.updatedMs && millis() - x.updatedMs < govee::STALE_MS;
+    const std::string n = std::to_string(i);
+    h += "<h3 style='margin:14px 0 4px'>Sensor " + std::to_string(i + 1) + " <small style='font-weight:400;color:#8a93a6'>" +
+         esc(heard && x.name[0] ? x.name : "") + " " + g.addr + (heard ? " (" + std::to_string(x.rssi) + " dBm)" : std::string()) + "</small></h3>";
+    h += std::string("<div class=kv><span>Now</span><b class=") + (fresh ? "ok" : "bad") + ">" + (heard ? esc(goveeNow(x)) : std::string("not heard yet")) + "</b></div>";
+    h += "<input type=hidden name=ga" + n + " value='" + g.addr + "'><div class=row><div><label for=gn" + n + ">Name on the GX</label><input id=gn" + n +
+         " name=gn" + n + " maxlength=20 value='" + esc(g.name) + "'></div><div><label for=gt" + n + ">Shown as</label><select id=gt" + n + " name=gt" + n + ">";
+    for (int t = 2; t >= 0; t--) h += "<option value=" + std::to_string(t) + (g.type == t ? " selected" : "") + ">" + TYPES[t] + "</option>";
+    h += "</select></div></div><label><input type=checkbox name=gx" + n + " value=1> Stop passing this one on</label>";
+  }
+  int j = 0;
+  std::string near;
+  for (const govee::Sensor& x : govee::list()) {
+    bool have = false;
+    for (const auto& g : saved) have = have || g.addr == x.addr;
+    if (have || j >= 8) continue;
+    near += "<label><input type=checkbox name=gadd" + std::to_string(j++) + " value='" + x.addr + "'> " + esc(x.name[0] ? x.name : "Govee") + " " + x.addr +
+            " (" + std::to_string(x.rssi) + " dBm): " + esc(goveeNow(x)) + "</label>";
+  }
+  if ((int)saved.size() < govee::MAX_SENSORS) {
+    h += near.empty() ? std::string("<p class=help>No other Govee thermometers heard yet (the bridge listens every minute; reload this page in a while).</p>")
+                      : "<p class=help>Heard nearby (warm one in your hand to tell which is which):</p>" + near;
+  }
+  h += "<p class=help>Each one shows on the GX as a temperature sensor with humidity (Venus OS, VRM with graphs, and the screens' Sensors page). "
+       "Models: H5072, H5074, H5075, H5100-H5105, H5174, H5177, H5179 and the like. Up to " + std::to_string(govee::MAX_SENSORS) +
+       ". They need no pairing and the Govee app keeps working.</p></div>";
+  return h;
+}
 #endif
 
 static std::string page(const std::string& message, bool good) {
@@ -511,6 +562,7 @@ static std::string page(const std::string& message, bool good) {
 #ifdef GC_BRIDGE
   h += "<p class=help>The GX device also needs the free add-on <b>dbus-mqtt-devices</b>: see the install page (VicTouch, Battery bridge) for the one command that installs it.</p></div>";
   h += batteriesCard(s);
+  h += goveeCard(s);
 #else
   // through Victron's VRM MQTT servers
   h += std::string("<div id=vrm") + (vrm ? "" : " hidden") +
@@ -786,6 +838,36 @@ static esp_err_t handleSave(httpd_req_t* req) {
       for (char& c : a) c = (char)tolower((unsigned char)c);
       S.packAddrs = a.substr(0, 100);
     }
+    {
+      // the Govee card: the chosen ones (unless taken off), then the ticked new ones
+      std::vector<govee::Saved> v;
+      char k[12];
+      for (int i = 0; i < govee::MAX_SENSORS; i++) {
+        snprintf(k, sizeof k, "ga%d", i);
+        if (!hasField(body, k)) break;
+        govee::Saved g;
+        g.addr = formField(body, k);
+        snprintf(k, sizeof k, "gx%d", i);
+        if (hasField(body, k)) continue;
+        snprintf(k, sizeof k, "gn%d", i);
+        g.name = govee::cleanName(formField(body, k));
+        snprintf(k, sizeof k, "gt%d", i);
+        g.type = (int)constrain(strtol(formField(body, k).c_str(), nullptr, 10), 0L, 2L);
+        v.push_back(g);
+      }
+      for (int j = 0; j < 8; j++) {
+        snprintf(k, sizeof k, "gadd%d", j);
+        if (!hasField(body, k)) continue;
+        govee::Saved g;
+        g.addr = formField(body, k);
+        std::string tag = g.addr.size() == 17 ? g.addr.substr(12, 2) + g.addr.substr(15, 2) : "";
+        for (char& c : tag) c = (char)toupper((unsigned char)c);
+        g.name = "Govee " + tag;
+        v.push_back(g);
+      }
+      // the setting is only rewritten when the card was on the page that was sent
+      if (hasField(body, "ga0") || !v.empty()) S.goveeSensors = govee::formatSaved(govee::parseSaved(govee::formatSaved(v)));
+    }
 #endif
     if (hasField(body, "updurl")) {
       const std::string u = trim(formField(body, "updurl"));
@@ -839,6 +921,15 @@ static esp_err_t handleLive(httpd_req_t* req) {
     for (int c = 0; c < r.cells; c++) b += (c ? "," : "") + num(r.cellV[c]);
     b += "],\"protection\":[" + std::to_string(p.w.prot1) + "," + std::to_string(p.w.prot2) + "," + std::to_string(p.w.fault) + "],\"balancing\":" +
          std::to_string(p.w.balancing) + "}";
+  }
+  b += "],\"thermometers\":[";
+  int k = 0;
+  for (const govee::Saved& gs : govee::parseSaved(net::settings().goveeSensors)) {
+    govee::Sensor x;
+    const bool have = govee::find(gs.addr.c_str(), x) && x.updatedMs;
+    b += std::string(k++ ? "," : "") + "{\"address\":\"" + gs.addr + "\",\"name\":\"" + jsonEsc(gs.name) + "\",\"ageSeconds\":" +
+         (have ? std::to_string((millis() - x.updatedMs) / 1000) : std::string("null")) + ",\"c\":" + (have ? num(x.tempC) : "null") +
+         ",\"humidity\":" + (have ? num(x.humidity) : "null") + ",\"battery\":" + (have && x.battery >= 0 ? std::to_string(x.battery) : "null") + "}";
   }
   b += "]}";
   httpd_resp_set_type(req, "application/json");
