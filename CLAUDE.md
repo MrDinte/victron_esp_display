@@ -331,6 +331,16 @@ Done:
    for relays, but the inverter is left alone on purpose: a stray tap could turn it off); local MQTT over TLS (port 8883, for the "Secured"
    profile; the VRM link already uses TLS), pausing the VRM keepalive while the screen is dimmed
    to save the van's mobile data.
+7. **KickAss inverter-charger over Bluetooth** (owner, 2026-12-11: "could you grab all data from Bluetooth for a kickass
+   AC/DC multiplus"; **owner doesn't have the inverter yet**, so parked). Model **KAPSWICHG3200**: KickAss 12 V to 230 V
+   3200 W pure sine inverter, 2200 W / 180 A AC charger, transfer switch, built-in Bluetooth, app **KA Charge** (same app
+   as the FlexiCharge charger; app shows/sets battery type, charge mode, on/off, 32 h history), optional OLED remote
+   socket. Product page: kickassproducts.com.au/products/kickass-12v-to-230v-pure-sine-wave-3200w-inverter-charger-integrated-bluetooth
+   (JS page; append `.json` for the Shopify text). No public protocol found. Plan: owner captures an Android "Bluetooth
+   HCI snoop log" while using KA Charge (connected, on AC and inverting, one setting changed; pull with `adb bugreport`),
+   or decompile the KA Charge APK; then the battery bridge connects to it too and sends it to the Cerbo through
+   dbus-mqtt-devices as an inverter/charger (AC in/out, charge current, state). Venus OS won't control it like a Victron
+   Multi; leave on/off out unless the owner asks. It probably takes one BLE connection, so add it to "let go 10 min".
 
 ## What the owner has to do (tell them when the build works)
 
