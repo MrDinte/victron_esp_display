@@ -30,9 +30,9 @@ Venus OS) over **MQTT**, in one of two ways:
 - **Controls**: switch the GX device's relays (when their function is Manual) and switch outputs
   such as a SmartSwitch or GX IO-Extender, plus brightness, theme, colours, dimming and Wi-Fi
 - **Battery**: charge, voltage, current, power, time to go, Ah used, temperature, today's in/out and lowest/highest charge
-- **Batteries**: each battery with its own BMS (WattCycle Bluetooth batteries through the battery bridge):
-  how full each one is, whether parallel batteries share the work evenly, and per battery the cell voltages,
-  balancing, temperatures, cycles, health and BMS warnings
+- **Batteries**: each battery with its own BMS (WattCycle Bluetooth batteries through the
+  [battery bridge](#bluetooth-batteries-the-battery-bridge)): how full each one is, whether parallel batteries
+  share the work evenly, and per battery the cell voltages, balancing, temperatures, cycles, health and BMS warnings
 - **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks**: fresh/grey/black water, fuel, LPG
@@ -74,6 +74,68 @@ Shore, Grid or Generator instead, or use whatever the GX device says.
 
 The settings page is also at the screen's address on your network (shown on the screen),
 with a JSON feed at `/api/live` for scripts or Home Assistant.
+
+## Bluetooth batteries: the battery bridge
+
+WattCycle batteries only talk Bluetooth, and the Cerbo can't read them. The **battery bridge** is a
+small ESP32-S3 board (no screen) that sits near the batteries, reads their BMS over Bluetooth and
+passes everything to the GX device. From then on the batteries are on the Cerbo, in VRM (with graphs)
+and on every VicTouch screen, which gets a **Batteries** page with each battery, its charge and its cells.
+
+**7" and 4.3"**: both batteries at the top, then each battery's cells, temperatures, cycles and health (scroll down):
+
+![Batteries page on the 7-inch screen](docs/images/batteries-7b.png)
+
+**Round knob and 4"**: how full each battery is; tap one for its own page with its cells (middle):
+
+![Batteries page on the round knob and the 4-inch screen](docs/images/batteries-small.png)
+
+The cells are the upright bars: the lowest and highest are marked, and the one the BMS is balancing
+gets the balancing symbol. Under the batteries, the screen says whether they **share the work evenly**
+(parallel batteries that drift apart in voltage, charge or current are flagged).
+
+### Setting it up
+
+You need an **ESP32-S3 dev board with 16 MB flash and 8 MB PSRAM** ("N16R8", about $15-25; one
+with an external antenna reaches further), a USB cable, and a computer with Chrome or Edge.
+
+1. **Get the Cerbo ready (once).** MQTT on, as in [Install](#install) step 1. Then add the free
+   community add-on **dbus-mqtt-devices**, which lets the bridge create battery devices on the Cerbo:
+   - On the GX: **Settings → General → Access level → Superuser**, set a root password, and turn
+     on **SSH on LAN**.
+   - From a computer on the same network:
+     ```bash
+     ssh root@<GX IP address>
+     ```
+     ```bash
+     wget -qO - https://mrdinte.github.io/victron_esp_display/cerbo/install.sh | sh
+     ```
+   - Run the second line again after a Venus OS update if the battery cells stop showing.
+2. **Install the bridge firmware** over USB from
+   **https://mrdinte.github.io/victron_esp_display/**, step **6. WattCycle batteries** (tick **Erase device** the first time). If the board
+   isn't found: hold **BOOT**, tap **RST**, let go and try again (or try the board's other USB port).
+3. **Set it up from your phone.** Join the Wi-Fi **VicTouch-Bridge**. Enter your Wi-Fi, the GX
+   device's IP address (and the GX password if you use one) and how many batteries you have. Save.
+4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle batteries and
+   remembers them, so a neighbour's batteries are never read by mistake. You can also paste the
+   batteries' Bluetooth addresses on the bridge's page.
+5. **On the Cerbo** they appear as **WattCycle 1**, **WattCycle 2** and **WattCycle bank** (the
+   two together). Without a SmartShunt, choose **WattCycle bank** under **Settings → System setup →
+   Battery monitor** to use it for the system's charge level.
+6. **On the screens** the **Batteries** page (after Battery) fills in by itself: nothing to set up.
+
+Good to know:
+
+- **The WattCycle phone app** can't connect while the bridge is reading a battery (a battery
+  takes one Bluetooth connection at a time). Press **Let the WattCycle app connect (10 min)** on the
+  bridge's page first.
+- **Bluetooth thermometers** (Inkbird IBS-TH/IBS-TH2, Govee H5072/H5074/H5075/H5100-H5105/H5174/H5177/H5179):
+  the bridge passes these on too, up to 6. Tick them on the bridge's page, name them and Save; they
+  show on the Cerbo, in VRM and on the screens' Sensors page.
+- The bridge only reports. It never tells the chargers how to charge the batteries.
+- Its own page is at its address on your network (the router lists it as **victouch-bridge**). It updates over the air like the screens.
+- Hold **BOOT** for 5 seconds to wipe its settings.
+- The battery bridge is new and still being tested on real batteries. More detail and troubleshooting: [BRIDGE.md](BRIDGE.md).
 
 ## Updates
 

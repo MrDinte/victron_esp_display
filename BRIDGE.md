@@ -4,6 +4,9 @@ The bridge is a small ESP32-S3 board in the caravan. It reads the WattCycle batt
 Bluetooth thermometers and sends them to the Cerbo GX. From there they show in Venus OS, in VRM
 (with graphs) and on every VicTouch screen.
 
+What the screens show once the batteries come through: see the pictures in the README
+([Bluetooth batteries](README.md#bluetooth-batteries-the-battery-bridge)).
+
 Install page: https://mrdinte.github.io/victron_esp_display/ (step 6). The USB installer needs a
 computer with Chrome or Edge; it doesn't work on an iPad.
 

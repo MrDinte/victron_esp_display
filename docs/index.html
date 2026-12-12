@@ -13,6 +13,7 @@
   .install { margin: 6px 0 4px; }
   .warn { color: var(--bad); font-weight: 600; }
   .ver { color: var(--muted); font-size: 14px; }
+  .shot { display: block; width: 100%; height: auto; border-radius: 10px; margin: 10px 0; }
 </style>
 <script type="module" src="vendor/esp-web-tools/install-button.js"></script>
 </head>
@@ -108,6 +109,8 @@
   <section class="card" id="bridge">
     <h2>6. WattCycle batteries (battery bridge)</h2>
     <p>WattCycle batteries only talk Bluetooth. A small <b>ESP32-S3 dev board with 16 MB flash and 8 MB PSRAM (N16R8)</b> near the batteries reads every one of them (charge, voltage, current, each cell, temperatures, cycles, health, BMS protections) and sends them to the GX device. They then show in Venus OS, in VRM and on every VicTouch screen's <b>Batteries</b> page, from anywhere.</p>
+    <img class="shot" src="images/batteries-7b.png" alt="The Batteries page on the 7-inch screen">
+    <img class="shot" src="images/batteries-small.png" alt="The Batteries page on the round knob and the 4-inch screen">
     <div class="install">
       <esp-web-install-button manifest="firmware/bridge/manifest.json">
         <button slot="activate" class="primary" style="width:100%">Install the battery bridge (ESP32-S3 N16R8 board)</button>
