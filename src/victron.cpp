@@ -37,6 +37,12 @@ static std::atomic<uint32_t> subscribedMs{0};
 static uint32_t retryAtMs = 0;  // the client couldn't start (no memory): try again at this time
 static std::string where;                // "192.168.1.20" or "VRM", for the status text
 static uint32_t lastKeepaliveMs = 0, lastFullMs = 0;
+// While the screen sleeps the GX's stream is turned off (it is hundreds of messages a minute, and
+// the radio receiving them flattens the knob's battery): unsubscribed, and every SIP_EVERY_MS one
+// full snapshot (subscribe + full keepalive, SIP_MS long), so Today's totals and the history still add
+// up (data.cpp bridges gaps under 5 minutes with the last reading).
+static const uint32_t SIP_EVERY_MS = 4 * 60 * 1000, SIP_MS = 10 * 1000;
+static std::atomic<bool> quietWanted{false};
 static int perSecond[60];                // messages in each of the last 60 seconds
 static uint32_t secStamp[60];
 
@@ -109,6 +115,19 @@ static void subscribeAll() {
   subscribedMs = millis();
   ESP_LOGI(TAG, "following GX device %s", p.c_str());
   keepalive(true);
+}
+
+/** Stop the stream (the connection stays up; quiet mode). */
+static void unsubscribeAll() {
+  const std::string p = portalNow();
+  if (!client || p.empty() || !subscribed) return;
+  for (int i = 0; TOPICS[i]; i++) {
+    const std::string t = "N/" + p + "/" + TOPICS[i];
+    esp_mqtt_client_unsubscribe(client, t.c_str());
+  }
+  if (!viaVrm) esp_mqtt_client_unsubscribe(client, "N/+/system/0/Serial");  // the portal id is known by now
+  subscribed = false;
+  ESP_LOGI(TAG, "quiet: stream off");
 }
 
 static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
@@ -219,6 +238,7 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
 
 static volatile bool pauseWanted = false;
 void pause(bool on) { pauseWanted = on; }
+void quiet(bool on) { quietWanted = on; }
 
 static void stopClient() {
   if (!client) return;
@@ -304,6 +324,8 @@ static void startClient(const Settings& s) {
 
 static void task(void*) {
   uint32_t seen = 0, lastHistory = 0;
+  bool quietNow = false;
+  uint32_t nextSipMs = 0, sipEndMs = 0, wokeMs = 0;
   bool wasDemo = false, wifiUp = false, resume = false;
   std::string host, user, pass, pid, vuser, vtok;
   uint16_t port = 0;
@@ -353,6 +375,24 @@ static void task(void*) {
       startClient(s);
     }
 
+    // Screen asleep: stream off, a snapshot every few minutes. Awake again: everything at once.
+    if (quietWanted) {
+      if (!quietNow) quietNow = true, nextSipMs = now + SIP_EVERY_MS, sipEndMs = now;  // stop now
+      if (up && !portalNow().empty()) {
+        if (subscribed) {
+          if (!sipEndMs) sipEndMs = now + SIP_MS;  // (re)connected meanwhile: let this one count as a snapshot
+          if ((int32_t)(now - sipEndMs) >= 0) unsubscribeAll(), sipEndMs = 0, nextSipMs = now + SIP_EVERY_MS;
+        } else if ((int32_t)(now - nextSipMs) >= 0) {
+          subscribeAll();  // with a full keepalive: the GX sends everything once
+          sipEndMs = now + SIP_MS;
+        }
+      }
+    } else if (quietNow) {
+      quietNow = false;
+      wokeMs = now;
+      subscribeAll();
+    }
+
     // keep the GX publishing: every 25 s, and everything again every 10 minutes
     if (up && subscribed) {
       if (now - lastFullMs > 10 * 60 * 1000) keepalive(true);
@@ -375,8 +415,11 @@ static void task(void*) {
     }
     snprintf(l.portal, sizeof l.portal, "%s", p.c_str());
     l.demo = false;
-    l.updatedMs = dat;
-    l.ok = up && dat && now - dat < 60000;
+    const bool fresh = up && dat && now - dat < 60000;
+    // just woken: keep showing the last snapshot for the second or two the full republish takes
+    const bool justWoke = wokeMs && now - wokeMs < 10000 && up && dat;
+    l.updatedMs = justWoke && !fresh ? now : dat;
+    l.ok = fresh || justWoke;
     const bool vrm = viaVrm;
     if (up && p.empty() && now - msg > 15000) setStatus("connected, but the GX device hasn't said who it is - enter its Portal ID");
     else if (up && !p.empty() && !l.ok && subscribed) setStatus(vrm ? "connected to VRM, waiting for data..." : "connected, waiting for data...");
@@ -387,10 +430,11 @@ static void task(void*) {
       else if (!gxSetUp(s)) snprintf(l.error, sizeof l.error, "GX device not set up");
       else if (up && vrm && subscribed && now - subscribedMs > 30000)
         snprintf(l.error, sizeof l.error, "No data from VRM for this system: check the Portal ID, that MQTT access is on, and that the GX is online in VRM.");
+      else if (up && quietNow) snprintf(l.error, sizeof l.error, "The screen is asleep: it reads the GX every 4 minutes.");
       else if (up) snprintf(l.error, sizeof l.error, "Connected, but no data yet. Is the system on?");
     }
     liveSet(l);
-    if (l.ok && now - lastHistory >= 2000) {
+    if (fresh && now - lastHistory >= 2000) {
       lastHistory = now;
       data::addReading(l);
     }

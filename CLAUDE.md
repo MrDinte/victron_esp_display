@@ -171,6 +171,13 @@ sim/render_round.sh                     # knob
   `R/<portal id>/keepalive` (timeout 60 s). Empty payload = full republish of everything;
   `{ "keepalive-options" : ["suppress-republish"] }` = keep alive without the republish.
   We send the light one every 25 s and a full one every 10 minutes and on connect.
+- **Quiet while the screen sleeps** (0.6.4, all screens; owner: "slow mqtt polling, it's sending so many msgs a min
+  and killing battery life in the knob"). The GX pushes every change of every subscribed path (hundreds a minute); there's
+  no rate setting. While the backlight is off (`asleep` in main.cpp -> `victron::quiet()`), the screen unsubscribes
+  everything and keeps only the TCP connection; every 4 min (`SIP_EVERY_MS`) it subscribes for 10 s (`SIP_MS`) with a
+  full keepalive = one snapshot, so data.cpp's totals (gaps < 5 min bridged with the last reading) and History still work.
+  Touch/knob: subscribes + full keepalive at once; the last snapshot counts as fresh for 10 s meanwhile. `ui::update()`
+  isn't called while asleep either. `/api/live` is up to 4 min old while the screen sleeps. Not confirmed on the knob yet.
 - Portal ID discovery: subscribe `N/+/system/0/Serial`, which flashmq publishes
   even without a keepalive. The portal ID can also be typed in the settings page.
 - Useful paths are listed in `victron::TOPICS` in `src/victron_store.cpp`.

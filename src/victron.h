@@ -32,6 +32,9 @@ bool write(const char* path, float value);
 /** Disconnect from the GX device while a firmware update downloads (frees memory and the
  *  network for it); false connects again. */
 void pause(bool on);
+/** The screen is asleep: stop the GX's stream (hundreds of messages a minute) and take one full
+ *  snapshot every 4 minutes instead; false streams again at once. Saves the knob's battery and VRM data. */
+void quiet(bool on);
 
 // ---- the parts below are plain C++ so the PC test (sim/) can use them --------------
 

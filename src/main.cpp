@@ -145,7 +145,6 @@ static void uiTask(void*) {
         ui::applyPalette(palette, light);
         ui::rebuild();
       }
-      ui::update();
 
       // Full brightness after a touch; dim after the timeout, and overnight; off after the sleep timeout.
       bool night = false;
@@ -162,6 +161,10 @@ static void uiTask(void*) {
       const bool asleep = s.sleepAfterMin > 0 && idleMs > s.sleepAfterMin * 60000UL;
       dimmed = asleep || (idleMs > awakeMs && (night || s.dimAfterMin > 0));
       int want = asleep ? 0 : dimmed ? s.dimLevel : s.brightness;
+      // Asleep: nothing to draw, and the GX's stream is turned off (a snapshot every 4 minutes
+      // instead): hundreds of messages a minute kept the radio busy and flattened the knob's battery.
+      victron::quiet(asleep);
+      if (!asleep) ui::update();
       // While an update downloads and writes, keep the backlight low: Wi-Fi at full speed plus
       // flash writes draw the most current, and a weak supply dips and restarts the screen.
       const ota::State os = ota::status().state;
