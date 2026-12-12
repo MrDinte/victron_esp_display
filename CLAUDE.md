@@ -102,6 +102,10 @@ the inverter/charger, loads, tanks and temperatures.
     - Services `t1..tn` (`temperature`): Temperature, Humidity, Status (1 + nulls after 5 min unheard), Alarms/LowBattery (<= 15 %),
       CustomName/TemperatureType once per registration. Since 0.6.3 the bridge sends **Status connected 0 on every MQTT connect,
       then registers 2 s later**, because the driver ignores new services for a device it already knows. `/api/live` has `thermometers`.
+  - **README section "Bluetooth batteries: the battery bridge"** (2026-12-12, owner: "update GitHub instructions and screenshots
+    ... there are no screenshots showing battery", "a separate paragraph explaining the Bluetooth steps"): pictures
+    `docs/images/batteries-7b.png` and `batteries-small.png` (also on the install page, step 6), made by `sim/sheet_batteries.sh`
+    after render.sh, render_round.sh and render40.sh. Redo them when the Batteries pages change.
   - **Owner's guide: `BRIDGE.md`** (status, moving the bridge from the 7" test board to the new dev board, thermometers,
     troubleshooting). Keep it up to date with this section. Status 2026-12-10: 0.6.3 published; bridge running on the 7"
     board as a test; Cerbo add-on installed; batteries on the Cerbo after 0.6.2 not confirmed yet; dev board and the 3
