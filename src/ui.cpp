@@ -43,6 +43,11 @@ static lv_obj_t *nPct, *nPctUnit, *nState, *nFacts, *nLeft, *nInv, *nTanks;
 static lv_obj_t *setupBox, *setupCard, *setupQr, *setupTitle, *setupSteps, *setupPick, *setupClose;
 
 static lv_obj_t *iAddr, *iWifi, *iGx, *iSys, *iErr, *iUpd, *iVer, *resetLbl, *restartLbl, *palLbl, *themeLbl, *dimLbl, *sleepLbl;
+static lv_obj_t* brightLbl = nullptr;  // Settings page brightness (not on the 4.3")
+static void stepBrightness(int d) {
+  const int b = net::settings().brightness;
+  net::setBrightness((uint8_t)LV_MAX(5, LV_MIN(100, (b / 10 + d) * 10)));
+}
 static uint32_t restartAskedAt = 0, installAskedAt = 0;
 static bool forceFull = true;
 
@@ -578,6 +583,27 @@ static void buildInfo(lv_obj_t* page) {
     while (i < 6 && SLEEP_CHOICES[i] != cur) i++;
     net::setSleepAfter(SLEEP_CHOICES[(i + 1) % 6]);
   }, LV_EVENT_CLICKED, nullptr);
+#ifndef GC_43  // the 4.3" backlight is only on or off
+  // Brightness - / + (also on the Controls page): between Sleep and Reset
+  lv_obj_t* br = plain(row2);
+  lv_obj_set_size(br, 300, 42);
+  lv_obj_align(br, LV_ALIGN_BOTTOM_LEFT, 236 + 24, 0);
+  auto step = [&](const char* sym, lv_align_t al, lv_event_cb_t cb) {
+    lv_obj_t* b = lv_btn_create(br);
+    lv_obj_set_size(b, 56, 42);
+    lv_obj_align(b, al, 0, 0);
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(b, 21, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_center(label(b, &lv_font_montserrat_20, C_INK, sym));
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  };
+  step(LV_SYMBOL_MINUS, LV_ALIGN_LEFT_MID, [](lv_event_t*) { stepBrightness(-1); });
+  step(LV_SYMBOL_PLUS, LV_ALIGN_RIGHT_MID, [](lv_event_t*) { stepBrightness(+1); });
+  brightLbl = label(br, &lv_font_montserrat_18, C_INK, "");
+  lv_obj_center(brightLbl);
+#endif
   resetLbl = label(resetBtn, &lv_font_montserrat_18, C_WARN, "Reset all settings (hold 5 s)");
   lv_obj_center(resetLbl);
   lv_obj_add_event_cb(resetBtn, resetEvent, LV_EVENT_ALL, nullptr);
@@ -661,6 +687,7 @@ static void updateInfo(const Live& l, const Settings& s) {
   if (l.updatedMs) lv_label_set_text_fmt(iUpd, "%lu s ago", (unsigned long)((millis() - l.updatedMs) / 1000));
   else lv_label_set_text(iUpd, "never");
   lv_label_set_text_fmt(palLbl, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
+  if (brightLbl) lv_label_set_text_fmt(brightLbl, "Brightness %u%%", s.brightness);
   lv_label_set_text_fmt(themeLbl, "Theme: %s", THEME_NAMES[s.theme % 3]);
   if (restartAskedAt && millis() - restartAskedAt >= 6000) {
     restartAskedAt = 0;
