@@ -1479,6 +1479,23 @@ void begin() {
     nvs_flash_init();
   }
   load();
+#if !defined(GC_43) && !defined(GC_40) && !defined(GC_KNOB18) && !defined(GC_BRIDGE)
+  // 7", once (0.6.5): before 0.5.2 its brightness buttons worked backwards, so a screen made "bright" then
+  // kept a low setting, which is very dim since the fix (owner, 2026-12-13: "it's very dim"). Back to full.
+  {
+    nvs_handle_t h;
+    uint8_t done = 0;
+    if (nvs_open("vt", NVS_READWRITE, &h) == ESP_OK) {
+      if (nvs_get_u8(h, "bfix", &done) != ESP_OK) {
+        if (S.brightness < 50) S.brightness = 100;
+        nvs_set_u8(h, "bfix", 1);
+        nvs_set_u8(h, "bright", S.brightness);
+        nvs_commit(h);
+      }
+      nvs_close(h);
+    }
+  }
+#endif
   setenv("TZ", S.tz.c_str(), 1);
   tzset();
   // the backlight stays off until the first frame (main.cpp): Wi-Fi starting with the

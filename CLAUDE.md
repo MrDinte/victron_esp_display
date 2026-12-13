@@ -15,6 +15,11 @@ the inverter/charger, loads, tanks and temperatures.
   duty; Waveshare's 15_LVGL_SLIDER demo writes `100 - value`, capped at 97. Before 0.5.2 the 7" was very dim
   and the brightness buttons worked backwards (owner, 2026-12-09). Waveshare's demos:
   github.com/waveshareteam/ESP32-S3-Touch-LCD-7B (examples/ESP-IDF/*/components/io_extension).
+- **7" still "very dim"** (owner, 2026-12-13, on 0.5.2+): the PWM code matches Waveshare's demo exactly
+  (`IO_EXTENSION_Pwm_Output(100 - slider)`, value x 255/100, capped at 97), so the likely cause is a low saved
+  brightness set while the buttons worked backwards. 0.6.5: once per 7" (NVS flag `bfix`), a saved brightness under
+  50 % goes to 100 %; and Brightness - / + is also on the Settings & info page (row with Sleep and Reset; not on the
+  4.3"). If it's still dim at 100 %, suspect the board (another revision) and try the PWM written straight.
 - **VRM on the 7"** (owner, 2026-12-09): the same access token connects the knob at once but the 7" doesn't.
   0.5.2 showed no error, only "connecting to VRM..." for ever (on the 4" too): esp-mqtt's task couldn't get its 8 KB
   stack in internal RAM, and `esp_mqtt_client_start()`'s result wasn't checked. The LVGL draw buffers (2 x 30 lines,
