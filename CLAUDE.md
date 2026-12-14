@@ -26,6 +26,10 @@ the inverter/charger, loads, tanks and temperatures.
   162/152/48, v 45/13/3, pclk active negative, = 34 Hz); the rest (bounce buffer 10 lines, 64 B cache lines, octal
   PSRAM 80 MHz, restart in vsync) already matched. Not confirmed on the real 7" yet. If the picture shifts or tears
   under Wi-Fi load, try a lower pclk (e.g. 25 MHz) before anything else.
+  Same day the owner saw "screen burn ... or leaking coming through" (LCD image retention, which fades after hours
+  off). 0.6.6 also shows black while asleep on every screen (a full-size black object on `lv_layer_top()` in
+  main.cpp, deleted on wake; it also catches the waking touch): before, only the backlight went off and the
+  panel kept driving the same picture all night.
 - **VRM on the 7"** (owner, 2026-12-09): the same access token connects the knob at once but the 7" doesn't.
   0.5.2 showed no error, only "connecting to VRM..." for ever (on the 4" too): esp-mqtt's task couldn't get its 8 KB
   stack in internal RAM, and `esp_mqtt_client_start()`'s result wasn't checked. The LVGL draw buffers (2 x 30 lines,

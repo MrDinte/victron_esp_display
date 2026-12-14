@@ -164,6 +164,20 @@ static void uiTask(void*) {
       // Asleep: nothing to draw, and the GX's stream is turned off (a snapshot every 4 minutes
       // instead): hundreds of messages a minute kept the radio busy and flattened the knob's battery.
       victron::quiet(asleep);
+      // Asleep: show black, not only the backlight off. An LCD driven with the same picture for hours keeps
+      // a ghost of it ("screen burn", "leaking coming through" on the 7", owner 2026-12-14). Gone on wake.
+      static lv_obj_t* blank = nullptr;
+      if (asleep && !blank) {
+        blank = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(blank);
+        lv_obj_set_size(blank, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_color(blank, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(blank, LV_OPA_COVER, 0);
+        lv_obj_add_flag(blank, LV_OBJ_FLAG_CLICKABLE);  // the waking touch lands here, not on a button
+      } else if (!asleep && blank) {
+        lv_obj_del(blank);
+        blank = nullptr;
+      }
       if (!asleep) ui::update();
       // While an update downloads and writes, keep the backlight low: Wi-Fi at full speed plus
       // flash writes draw the most current, and a weak supply dips and restarts the screen.
