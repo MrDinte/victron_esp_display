@@ -161,14 +161,16 @@ static bool startPanel() {
   cfg.timings.vsync_back_porch = 8;
   cfg.timings.vsync_front_porch = 8;
 #else
-  // 1024x600 timing used by Espressif for Waveshare's 1024x600 RGB panels.
-  cfg.timings.pclk_hz = 21 * 1000 * 1000;
-  cfg.timings.hsync_pulse_width = 24;
-  cfg.timings.hsync_back_porch = 160;
-  cfg.timings.hsync_front_porch = 160;
-  cfg.timings.vsync_pulse_width = 2;
-  cfg.timings.vsync_back_porch = 23;
-  cfg.timings.vsync_front_porch = 12;
+  // 1024x600 timing from Waveshare's own ESP32-S3-Touch-LCD-7B demos (rgb_lcd_port: 30.85 MHz, h 162/152/48,
+  // v 45/13/3), about 34 frames a second. Before 0.6.6 this used a generic 1024x600 timing (21 MHz, h 24/160/160,
+  // v 2/23/12: 24 frames a second), and the 7" flickered and was sometimes unreadable after waking (owner, 2026-12-14).
+  cfg.timings.pclk_hz = 30850000;
+  cfg.timings.hsync_pulse_width = 162;
+  cfg.timings.hsync_back_porch = 152;
+  cfg.timings.hsync_front_porch = 48;
+  cfg.timings.vsync_pulse_width = 45;
+  cfg.timings.vsync_back_porch = 13;
+  cfg.timings.vsync_front_porch = 3;
 #endif
   cfg.timings.flags.pclk_active_neg = 1;
   cfg.data_width = 16;
