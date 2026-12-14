@@ -20,6 +20,12 @@ the inverter/charger, loads, tanks and temperatures.
   brightness set while the buttons worked backwards. 0.6.5: once per 7" (NVS flag `bfix`), a saved brightness under
   50 % goes to 100 %; and Brightness - / + is also on the Settings & info page (row with Sleep and Reset; not on the
   4.3"). If it's still dim at 100 %, suspect the board (another revision) and try the PWM written straight.
+- **7" panel timing** (0.6.6; owner, 2026-12-14: "once woke up was unreadable ... still very flashy like the refresh
+  rate is off"): before 0.6.6 `board.cpp` used a generic 1024x600 timing from the GridCheck base (21 MHz, h 24/160/160,
+  v 2/23/12 = 24 Hz). Now Waveshare's 7B demo timing (`components/rgb_lcd_port`: 30.85 MHz, h pulse/back/front
+  162/152/48, v 45/13/3, pclk active negative, = 34 Hz); the rest (bounce buffer 10 lines, 64 B cache lines, octal
+  PSRAM 80 MHz, restart in vsync) already matched. Not confirmed on the real 7" yet. If the picture shifts or tears
+  under Wi-Fi load, try a lower pclk (e.g. 25 MHz) before anything else.
 - **VRM on the 7"** (owner, 2026-12-09): the same access token connects the knob at once but the 7" doesn't.
   0.5.2 showed no error, only "connecting to VRM..." for ever (on the 4" too): esp-mqtt's task couldn't get its 8 KB
   stack in internal RAM, and `esp_mqtt_client_start()`'s result wasn't checked. The LVGL draw buffers (2 x 30 lines,
