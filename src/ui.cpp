@@ -875,6 +875,7 @@ void update() {
       lv_label_set_text(nFacts, p);
     char t[24];
     if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text_fmt(nLeft, "%s left", t);
+    else if (l.battery > IDLE_KW && duration(t, sizeof t, timeToFullMin(l))) lv_label_set_text_fmt(nLeft, "Full in about %s", t);
     else lv_label_set_text(nLeft, "");
   }
   if (l.invName[0] || l.sysState >= 0)

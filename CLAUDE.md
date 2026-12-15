@@ -233,6 +233,15 @@ sim/render_round.sh                     # knob
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
+## Time to full (0.6.7)
+
+Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".
+`timeToFullMin()` in `model.h`: (battery size x (100 - SOC) %, or the Ah used when the size isn't known; size =
+`capacityAh`, else the packs' `fullAh` summed) / charge amps. Only while charging at 0.5 A+ and under 99.5 %. Rough:
+the charger tapers near full. Shown on the Now page (7"/4.3" under V A W: "Full in about X"; knob/4" battery line:
+"620 W - full in 33 min"), the Battery page (7" "Time to go" row, knob/4" line under the state) and `/api/live`
+(`timeToFullMinutes`).
+
 ## Code map
 
 | File | What |

@@ -136,6 +136,25 @@ inline void clearLive(Live& l) {
   l = blank;
 }
 
+/** Minutes until the battery is full at the current charge current: the Ah still to go in (battery size
+ *  x what's missing, or the Ah used when the size isn't known) / the amps going in. NAN when not charging
+ *  or unknown. A rough guide: the charger tapers off near full, so the last few % take longer. */
+inline float timeToFullMin(const Live& l) {
+  if (std::isnan(l.soc) || std::isnan(l.battA) || l.battA < 0.5f || l.soc >= 99.5f) return NAN;
+  float cap = l.capacityAh;
+  if (!(cap > 0)) {
+    cap = 0;
+    for (int i = 0; i < l.nPacks; i++)
+      if (l.packs[i].fullAh > 0) cap += l.packs[i].fullAh;
+  }
+  float need = NAN;
+  if (cap > 0) need = cap * (100 - l.soc) / 100;
+  else if (l.consumedAh < -0.1f) need = -l.consumedAh;
+  if (!(need > 0)) return NAN;
+  const float m = need / l.battA * 60;
+  return m < 60 * 24 * 14 ? m : NAN;
+}
+
 /** Thread-safe copy of the latest readings. */
 Live liveGet();
 void liveSet(const Live& v);
