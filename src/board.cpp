@@ -87,18 +87,52 @@ static void expPin(uint8_t pin, bool high) {
   expOutputs();
 }
 
+#ifdef GC_43
+void setBrightness(uint8_t percent) { expPin(EXIO_BACKLIGHT, percent > 0); }
+void refreshBacklight() {}
+#else
+// The IO extension is a small microcontroller, not a plain register chip: a write can go unanswered
+// (busy, or reset by the current surge as the backlight switches on). Then the PWM stays where it was:
+// dark after sleeping (owner, 2026-12-15: "upon wake up 7inch screen is still very dark"). So every
+// write is retried, the PWM is written before the backlight goes on, and refreshBacklight() writes both
+// again every few seconds while the screen is awake.
+static uint8_t blPwm = 0;
+static bool blOn = false;
+
+static bool expWriteSure(uint8_t reg, uint8_t value) {
+  for (int i = 0; i < 4; i++) {
+    if (expWrite(reg, value)) return true;
+    vTaskDelay(pdMS_TO_TICKS(3));
+  }
+  ESP_LOGW(TAG, "IO extension didn't take register 0x%02x", reg);
+  return false;
+}
+
 void setBrightness(uint8_t percent) {
   if (percent > 100) percent = 100;
-#ifndef GC_43  // the 4.3" backlight can only be switched on or off
   // The 7B's PWM is inverted: a higher duty is DARKER (Waveshare's own slider demo writes 100 - value,
   // and caps it at 97 so the screen never goes fully dark). Before 0.5.2 this wrote the percent
   // straight, so the screen was very dim at 80 % and "brightness doesn't work" (owner, 2026-12-09).
-  uint8_t dark = (uint8_t)(100 - percent);
-  if (dark > 97) dark = 97;
-  expWrite(REG_PWM, (uint8_t)(dark * 255 / 100));
-#endif
-  expPin(EXIO_BACKLIGHT, percent > 0);
+  if (percent > 0) {
+    uint8_t dark = (uint8_t)(100 - percent);
+    if (dark > 97) dark = 97;
+    blPwm = (uint8_t)(dark * 255 / 100);
+    expWriteSure(REG_PWM, blPwm);
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+  blOn = percent > 0;
+  if (blOn) outputs |= (1u << EXIO_BACKLIGHT);
+  else outputs &= ~(1u << EXIO_BACKLIGHT);
+  expWriteSure(REG_OUTPUT, outputs);
 }
+
+void refreshBacklight() {
+  if (!blOn) return;
+  expWriteSure(REG_PWM, blPwm);
+  vTaskDelay(pdMS_TO_TICKS(2));
+  expWriteSure(REG_OUTPUT, outputs);
+}
+#endif
 
 // ---- GT911 touch -------------------------------------------------------------
 static bool gtRead(uint16_t reg, uint8_t* buf, size_t len) {

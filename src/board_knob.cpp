@@ -329,6 +329,8 @@ static void backlightBegin() {
   ledc_channel_config(&c);
 }
 
+void refreshBacklight() {}
+
 void setBrightness(uint8_t percent) {
   if (percent > 100) percent = 100;
   ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, percent * 255 / 100);
