@@ -284,6 +284,8 @@ static void buildNow(lv_obj_t* page) {
   nState = line(&lv_font_montserrat_24, C_BATT, 30);
   nFacts = line(&lv_font_montserrat_18, C_INK, 62);
   nLeft = line(&lv_font_montserrat_18, C_MUTED, 88);
+  lv_obj_set_width(nLeft, 220);  // the rings curve in this low down: "Full in 2 h 20 min" ran across them
+  lv_obj_align(nLeft, LV_ALIGN_CENTER, 0, 88);
 
   // above the gauge: the inverter/charger; below it: the tanks' levels (tap for the Tanks page)
   nInv = label(page, &lv_font_montserrat_18, C_MUTED, "");
@@ -875,7 +877,7 @@ void update() {
       lv_label_set_text(nFacts, p);
     char t[24];
     if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text_fmt(nLeft, "%s left", t);
-    else if (l.battery > IDLE_KW && duration(t, sizeof t, timeToFullMin(l))) lv_label_set_text_fmt(nLeft, "Full in about %s", t);
+    else if (l.battery > IDLE_KW && duration(t, sizeof t, timeToFullMin(l))) lv_label_set_text_fmt(nLeft, "Full in %s", t);
     else lv_label_set_text(nLeft, "");
   }
   if (l.invName[0] || l.sysState >= 0)
