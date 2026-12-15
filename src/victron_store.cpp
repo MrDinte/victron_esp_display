@@ -193,7 +193,7 @@ Store::Store(int capacity) : cap(capacity) {
 
 Store::~Store() { free(e); }
 
-void Store::clear() { used = 0; }
+void Store::clear() { used = 0; nHeld = 0; }
 
 int Store::find(const char* key) const {
   for (int i = 0; i < used; i++)
@@ -219,9 +219,11 @@ void Store::put(const char* topic, int tlen, const char* payload, int plen, uint
   }
   e[i].num = parseValue(payload, plen, e[i].str, sizeof e[i].str);
   e[i].ms = now;
+  clock = now;
 }
 
 void Store::expire(uint32_t now, uint32_t maxAge) {
+  clock = now;
   for (int i = 0; i < used;)
     if (now - e[i].ms > maxAge) e[i] = e[--used];
     else i++;
@@ -516,13 +518,18 @@ void Store::compose(Live& o) const {
   // ---- temperatures (battery temperature sensors are shown with the battery instead)
   o.nTemps = 0;
   {
-    int ids[8];
-    const int n = instances("temperature", ids, 8);
-    for (int i = 0; i < n && o.nTemps < MAX_TEMPS; i++) {
+    int ids[HELD_MAX];
+    const int n = instances("temperature", ids, HELD_MAX);
+    HeldTemp cur[HELD_MAX];
+    int nCur = 0;
+    for (int i = 0; i < n && nCur < HELD_MAX; i++) {
       const float ty = numOf("temperature", ids[i], "TemperatureType");
       const float c = numOf("temperature", ids[i], "Temperature");
       if (std::isnan(c)) continue;
-      TempSensor& t = o.temps[o.nTemps++];
+      cur[nCur].inst = ids[i];
+      cur[nCur].ms = clock;
+      TempSensor& t = cur[nCur++].t;
+      t = TempSensor{};
       t.type = std::isnan(ty) ? 2 : (int)ty;
       t.c = c;
       t.humidity = numOf("temperature", ids[i], "Humidity");
@@ -534,6 +541,18 @@ void Store::compose(Live& o) const {
       }
       snprintf(t.name, sizeof t.name, "%s", nm);
     }
+    // the ones missing just now but seen in the last few minutes keep their place and last reading
+    for (int h = 0; h < nHeld && nCur < HELD_MAX; h++) {
+      bool there = false;
+      for (int k = 0; k < nCur; k++) there = there || cur[k].inst == held[h].inst;
+      if (!there && clock - held[h].ms < TEMP_HOLD_MS) cur[nCur++] = held[h];
+    }
+    // in instance order, as before
+    for (int a = 1; a < nCur; a++)
+      for (int b = a; b > 0 && cur[b - 1].inst > cur[b].inst; b--) std::swap(cur[b - 1], cur[b]);
+    nHeld = nCur;
+    for (int k = 0; k < nCur; k++) held[k] = cur[k];
+    for (int k = 0; k < nCur && o.nTemps < MAX_TEMPS; k++) o.temps[o.nTemps++] = cur[k].t;
   }
 
   // ---- relays the screen may switch: the GX's own, when set to Manual (function 2)

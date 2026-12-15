@@ -65,6 +65,19 @@ class Store {
   };
   Entry* e;
   int cap, used = 0;
+  uint32_t clock = 0;  // the latest time put() or expire() was given
+  // Temperature sensors seen lately: one that drops out for a moment (a null, or the battery bridge
+  // re-registering after a Wi-Fi blip) keeps its place with its last reading for a while, so the
+  // Sensors page doesn't jump between 3 gauges and 2 and back ("shakes up and down", 2026-12-15).
+  struct HeldTemp {
+    int inst;
+    TempSensor t;
+    uint32_t ms;
+  };
+  static constexpr int HELD_MAX = 8;
+  static constexpr uint32_t TEMP_HOLD_MS = 3 * 60 * 1000;
+  mutable HeldTemp held[HELD_MAX];
+  mutable int nHeld = 0;
   int find(const char* key) const;
   /** Live::packs from the battery services that are single packs with their own BMS. */
   void composePacks(Live& o) const;
