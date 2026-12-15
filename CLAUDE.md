@@ -124,6 +124,7 @@ the inverter/charger, loads, tanks and temperatures.
     - Services `t1..tn` (`temperature`): Temperature, Humidity, Status (1 + nulls after 5 min unheard), Alarms/LowBattery (<= 15 %),
       CustomName/TemperatureType once per registration. Since 0.6.3 the bridge sends **Status connected 0 on every MQTT connect,
       then registers 2 s later**, because the driver ignores new services for a device it already knows. `/api/live` has `thermometers`.
+    - **Confirmed working** (owner, 2026-12-15: the 3 Inkbird IBS-TH2s set up on the bridge's page "are working now").
   - **README section "Bluetooth batteries: the battery bridge"** (2026-12-12, owner: "update GitHub instructions and screenshots
     ... there are no screenshots showing battery", "a separate paragraph explaining the Bluetooth steps"): pictures
     `docs/images/batteries-7b.png` and `batteries-small.png` (also on the install page, step 6), made by `sim/sheet_batteries.sh`

@@ -15,8 +15,9 @@ computer with Chrome or Edge; it doesn't work on an iPad.
 - Bridge firmware **0.6.3** is published (WattCycle batteries, Inkbird and Govee thermometers).
 - For now it runs on the **7" screen's board** as a test, until the new dev board arrives.
 - The Cerbo side is done: dbus-mqtt-devices was installed over SSH with the one-line command below.
+- The 3 Inkbird IBS-TH2 thermometers work (2026-12-15).
 - Still to confirm: the WattCycle batteries showing on the Cerbo (0.6.2 fixed "waiting for
-  dbus-mqtt-devices to answer"), and the 3 Inkbird IBS-TH2 thermometers (not arrived yet).
+  dbus-mqtt-devices to answer").
 
 ## Moving the bridge from the 7" to the new dev board
 
