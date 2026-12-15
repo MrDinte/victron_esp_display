@@ -26,6 +26,9 @@ bool touch(uint16_t* x, uint16_t* y);
 /** Backlight brightness 0-100 %. 0 switches it off. Safe to call from any task. */
 void setBrightness(uint8_t percent);
 
+/** Writes the backlight's state again (the 7"'s IO extension can miss a write); nothing elsewhere. */
+void refreshBacklight();
+
 /** Knob clicks since the last call: + clockwise, - anticlockwise (always 0 on the 7"). */
 int knobTurns();
 

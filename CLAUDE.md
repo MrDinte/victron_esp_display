@@ -20,6 +20,13 @@ the inverter/charger, loads, tanks and temperatures.
   brightness set while the buttons worked backwards. 0.6.5: once per 7" (NVS flag `bfix`), a saved brightness under
   50 % goes to 100 %; and Brightness - / + is also on the Settings & info page (row with Sleep and Reset; not on the
   4.3"). If it's still dim at 100 %, suspect the board (another revision) and try the PWM written straight.
+- **7" dark after waking** (owner, 2026-12-15, on 0.6.7: "Upon wake up 7inch screen is still very dark and brightness
+  dim"). 0.6.8: the IO extension is a small MCU and a write can go unanswered (or the chip resets on the backlight's
+  switch-on surge), leaving the PWM dark. Writes are now retried (`expWriteSure`), the PWM goes before the backlight pin,
+  and main.cpp calls `board::refreshBacklight()` 0.5 s after each change and every 3 s while on. Note: Waveshare's
+  15_LVGL_SLIDER calls the inverted PWM an active-low *LED* (GPIO6 too), so the inversion isn't proven for the backlight;
+  the owner's 0.5.1 report (buttons backwards) is the evidence. If 0.6.8 is still dark, ask whether a restart fixes it
+  (then it's the write) or not (then try the PWM written straight / board revision).
 - **7" panel timing** (0.6.6; owner, 2026-12-14: "once woke up was unreadable ... still very flashy like the refresh
   rate is off"): before 0.6.6 `board.cpp` used a generic 1024x600 timing from the GridCheck base (21 MHz, h 24/160/160,
   v 2/23/12 = 24 Hz). Now Waveshare's 7B demo timing (`components/rgb_lcd_port`: 30.85 MHz, h pulse/back/front

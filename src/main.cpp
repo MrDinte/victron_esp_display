@@ -183,9 +183,16 @@ static void uiTask(void*) {
       // flash writes draw the most current, and a weak supply dips and restarts the screen.
       const ota::State os = ota::status().state;
       if ((os == ota::State::Downloading || os == ota::State::Writing) && want > 20) want = 20;
+      // The 7"'s backlight chip can miss a write (it stayed dark after waking): write it again half a
+      // second after every change, then every 3 s while it's on.
+      static uint32_t lastBacklight = 0;
       if (want != shownBrightness) {
         board::setBrightness((uint8_t)want);
         shownBrightness = want;
+        lastBacklight = millis() - 2500;
+      } else if (want > 0 && millis() - lastBacklight > 3000) {
+        board::refreshBacklight();
+        lastBacklight = millis();
       }
     }
     vTaskDelay(pdMS_TO_TICKS(std::max<uint32_t>(5, std::min<uint32_t>(wait, 20))));
