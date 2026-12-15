@@ -23,6 +23,7 @@
 namespace ui {
 
 enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_HIST, P_INFO, PAGES };
+static constexpr int SWIPE_PAGES = P_INFO;  // swiping stops at History; Settings & info is behind the cog
 
 // ---- widgets ---------------------------------------------------------------
 static lv_obj_t *clockLbl, *dateLbl, *chipSolar, *chipAside;
@@ -108,15 +109,17 @@ static void buildBars(lv_obj_t* scr) {
   lv_label_set_long_mode(statusLbl, LV_LABEL_LONG_DOT);
   lv_obj_set_style_max_width(statusLbl, 470, 0);  // stops short of the page dots
 
-  // page dots: tap one to jump to that page (they fit in 194 px between the status pill and the buttons)
-  constexpr int DOT_STEP = 180 / (PAGES - 1);
-  for (int i = 0; i < PAGES; i++) {
+  // page dots: tap one to jump to that page (they fit in 194 px between the status pill and the buttons).
+  // Settings & info has none: it's only reached with the cog (owner, 2026-12-15: "hide settings page from
+  // the swipes just accessible from the settings cog").
+  constexpr int DOT_STEP = 180 / (SWIPE_PAGES - 1);
+  for (int i = 0; i < SWIPE_PAGES; i++) {
     dots[i] = lv_obj_create(bot);
     lv_obj_remove_style_all(dots[i]);
     lv_obj_set_size(dots[i], 14, 5);
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
-    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (PAGES - 1 - i) * DOT_STEP, -4);
+    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (SWIPE_PAGES - 1 - i) * DOT_STEP, -4);
     lv_obj_add_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(dots[i], 14);
     lv_obj_add_event_cb(dots[i], goPage, LV_EVENT_CLICKED, (void*)(intptr_t)i);
@@ -626,7 +629,8 @@ void create() {
   lv_obj_set_scrollbar_mode(tiles, LV_SCROLLBAR_MODE_OFF);
   lv_obj_t* t[PAGES];
   for (int i = 0; i < PAGES; i++) {
-    const lv_dir_t dir = i == 0 ? (lv_dir_t)LV_DIR_RIGHT : i == PAGES - 1 ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
+    // no swiping on from History into Settings & info (a swipe back from it goes to History)
+    const lv_dir_t dir = i == 0 ? (lv_dir_t)LV_DIR_RIGHT : i >= SWIPE_PAGES - 1 ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
     t[i] = lv_tileview_add_tile(tiles, i, 0, dir);
     lv_obj_set_scrollbar_mode(t[i], LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(t[i], LV_OBJ_FLAG_SCROLLABLE);
@@ -746,7 +750,7 @@ void update() {
 
   // page dots
   const int page = currentPage();
-  for (int i = 0; i < PAGES; i++) lv_obj_set_style_bg_color(dots[i], i == page ? C_INK : C_FAINT, 0);
+  for (int i = 0; i < SWIPE_PAGES; i++) lv_obj_set_style_bg_color(dots[i], i == page ? C_INK : C_FAINT, 0);
 
   // Pages with charts redraw when shown, when the history changes, and every minute.
   static int lastPage = -1;
@@ -773,7 +777,7 @@ void update() {
   const bool online = net::connected();
   lv_label_set_text(hintLbl, online ? "" : net::address().c_str());
   lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
-  for (int i = 0; i < PAGES; i++) {
+  for (int i = 0; i < SWIPE_PAGES; i++) {
     if (online || s.demo) lv_obj_clear_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
   }

@@ -27,6 +27,11 @@ namespace ui {
 static constexpr int S = 360;  // the pages' size in design pixels (the knob's screen; 320 real on the 4")
 static constexpr int C = S / 2;            // centre
 enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
+// Two rounds of pages: Now..Today, and Settings, This screen, Connection. The knob, the side arrows and
+// swipes stay in the round you're in; Settings is opened with the cog, and Home leaves it (owner,
+// 2026-12-15: "hide settings page from the swipes just accessible from the settings cog").
+static int roundLo(int p) { return p < P_SET ? P_NOW : P_SET; }
+static int roundHi(int p) { return p < P_SET ? P_SET - 1 : PAGES - 1; }
 
 static const char* DASH = "-";                 // built-in fonts
 static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* fonts
@@ -1466,7 +1471,7 @@ void create() {
   lv_obj_set_scrollbar_mode(tiles, LV_SCROLLBAR_MODE_OFF);
   lv_obj_t* t[PAGES];
   for (int i = 0; i < PAGES; i++) {
-    const lv_dir_t dir = i == 0 ? (lv_dir_t)LV_DIR_RIGHT : i == PAGES - 1 ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
+    const lv_dir_t dir = i == roundLo(i) ? (lv_dir_t)LV_DIR_RIGHT : i == roundHi(i) ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
     t[i] = lv_tileview_add_tile(tiles, i, 0, dir);
     lv_obj_set_scrollbar_mode(t[i], LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(t[i], LV_OBJ_FLAG_SCROLLABLE);
@@ -1561,7 +1566,8 @@ void knob(int clicks) {
     setKeyPage(((keyPage + step) % 4 + 4) % 4);
     return;
   }
-  page = ((page + step) % PAGES + PAGES) % PAGES;  // round and round
+  const int lo = roundLo(page), n = roundHi(page) - lo + 1;
+  page = lo + ((page - lo + step) % n + n) % n;  // round and round, within the pages or within Settings
   lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_ON);
   syncHome();
 }
@@ -1971,8 +1977,11 @@ void update() {
   // page dots: the current one wider; the Settings one red while an update is available
   const bool updDot = ota::showDot();
   show(nUpdDot, updDot);
-  int x = C - (PAGES * 6 + (PAGES - 1) * 6 + 10) / 2;
+  const int dLo = roundLo(page), dHi = roundHi(page), nd = dHi - dLo + 1;  // only this round's dots
+  int x = C - (nd * 6 + (nd - 1) * 6 + 10) / 2;
   for (int i = 0; i < PAGES; i++) {
+    show(dots[i], i >= dLo && i <= dHi);
+    if (i < dLo || i > dHi) continue;
     const int w = i == page ? 16 : 6;
     lv_obj_set_size(dots[i], w, 6);
     lv_obj_set_pos(dots[i], x, 314);

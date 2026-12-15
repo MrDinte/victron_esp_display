@@ -241,6 +241,22 @@ sim/render_round.sh                     # knob
 - State codes (`stateName`), AC source codes (0 none, 1 grid, 2 genset, 3 shore,
   240 inverting) and tank fluid types (`fluidName`) are in `victron_store.cpp`.
 
+## Sensors page steady (0.6.9)
+
+Owner (2026-12-15, Inkbirds through the bridge): "every now and again the temp sensor screen shakes up and down".
+`compose()` dropped a temperature sensor the moment its Temperature was null or its service vanished (the bridge
+re-registers after a Wi-Fi blip), so the page went 3 gauges -> 2 -> 3. Now `Store::held` keeps a sensor seen in the
+last 3 min (`TEMP_HOLD_MS`) in its place with its last reading; `Store::clock` = the last time put()/expire() got.
+
+## Settings behind the cog (0.6.9)
+
+Owner (2026-12-15): "hide settings page from the swipes just accessible from the settings cog".
+- 7"/4.3": `SWIPE_PAGES = P_INFO`: History's tile only swipes left, Settings & info has no page dot; the cog opens
+  it, a swipe right from it goes back to History.
+- Knob/4": two rounds, Now..Today and Settings / This screen / Connection (`roundLo()`/`roundHi()`). The knob, the
+  4"'s side arrows and swipes stay in the round you're in; only that round's dots show. The cog on Now (and
+  "All settings" on Controls) opens Settings; Home leaves.
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".
