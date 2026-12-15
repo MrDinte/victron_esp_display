@@ -956,7 +956,7 @@ static esp_err_t handleLive(httpd_req_t* req) {
                   ",\"ageSeconds\":" + std::to_string(l.updatedMs ? (millis() - l.updatedMs) / 1000 : 0) + ",\"portal\":\"" + jsonEsc(l.portal) +
                   "\",\"power_kw\":{\"solar\":" + num(l.solar) + ",\"acIn\":" + num(l.acIn) + ",\"acLoads\":" + num(l.acLoad) + ",\"dcLoads\":" +
                   num(l.dcLoad) + ",\"battery\":" + num(l.battery) + "},\"battery\":{\"soc\":" + num(l.soc) + ",\"voltage\":" + num(l.battV) +
-                  ",\"current\":" + num(l.battA) + ",\"temperature\":" + num(l.battTemp) + ",\"timeToGoMinutes\":" + num(l.ttgMin) +
+                  ",\"current\":" + num(l.battA) + ",\"temperature\":" + num(l.battTemp) + ",\"timeToGoMinutes\":" + num(l.ttgMin) + ",\"timeToFullMinutes\":" + num(timeToFullMin(l)) +
                   "},\"solar\":{\"todayKWh\":" + num(l.solarToday) + ",\"yesterdayKWh\":" + num(l.solarYesterday) + "},\"acIn\":{\"source\":\"" +
                   sourceName(l.acSource) + "\",\"connected\":" + (l.acConnected ? "true" : "false") + ",\"voltage\":" + num(l.acInV) +
                   "},\"state\":\"" + stateName(l.sysState) + "\",\"tanks\":[";

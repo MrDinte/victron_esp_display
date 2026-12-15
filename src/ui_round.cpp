@@ -311,6 +311,8 @@ static void roundBattery(lv_obj_t* t) {
   bPct = bigValue(t, &eh_num_76, C_BATT, "%", 110);
   bState = centred(t, &lv_font_montserrat_20, C_BATT, 194);
   bEta = centred(t, &lv_font_montserrat_16, C_MUTED, 224);
+  lv_label_set_long_mode(bEta, LV_LABEL_LONG_DOT);  // one line: "Absorption - full in 2 h 10 min"
+  lv_obj_set_height(bEta, 20);
   bVA = centred(t, &lv_font_montserrat_16, C_MUTED, 248);
 }
 
@@ -1617,7 +1619,8 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   lv_obj_set_style_text_color(nSoc, low ? C_WARN : C_BATT, 0);
   char t[24];
   fmtPowerUnit(b, sizeof b, l.battery);
-  if (l.battery > IDLE_KW) lv_label_set_text_fmt(nBattLine, LV_SYMBOL_CHARGE " Charging %s", b);
+  if (l.battery > IDLE_KW && duration(t, sizeof t, timeToFullMin(l))) lv_label_set_text_fmt(nBattLine, LV_SYMBOL_CHARGE " %s - full in %s", b, t);
+  else if (l.battery > IDLE_KW) lv_label_set_text_fmt(nBattLine, LV_SYMBOL_CHARGE " Charging %s", b);
   else if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text_fmt(nBattLine, "Using %s - %s left", b, t);
   else if (l.battery < -IDLE_KW) lv_label_set_text_fmt(nBattLine, "Using %s", b);
   else lv_label_set_text(nBattLine, "Idle");
@@ -1669,7 +1672,8 @@ static void updateBatteryPage(const Live& l, bool haveSoc, bool low) {
   if (l.battery > IDLE_KW) {
     const char* st = l.sysState >= 3 && l.sysState <= 7 ? stateName(l.sysState) : nullptr;  // Bulk, Absorption, Float...
     lv_label_set_text_fmt(bState, LV_SYMBOL_CHARGE " Charging %s", b);
-    if (st) snprintf(eta, sizeof eta, "%s", st);
+    if (duration(d, sizeof d, timeToFullMin(l))) snprintf(eta, sizeof eta, st ? "%s - full in %s" : "%sFull in about %s", st ? st : "", d);
+    else if (st) snprintf(eta, sizeof eta, "%s", st);
   } else if (l.battery < -IDLE_KW) {
     lv_label_set_text_fmt(bState, "Discharging %s", b);
     if (duration(d, sizeof d, l.ttgMin)) snprintf(eta, sizeof eta, "%s left", d);

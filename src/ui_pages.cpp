@@ -311,6 +311,7 @@ void updateBattery(const Live& l, bool) {
   lv_label_set_text_fmt(bW, "%s%s", l.battery < -IDLE_KW ? "-" : "", b);
   char t[24];
   if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text(bTtg, t);
+  else if (l.battery > IDLE_KW && duration(t, sizeof t, timeToFullMin(l))) lv_label_set_text_fmt(bTtg, "full in about %s", t);
   else lv_label_set_text(bTtg, l.battery > IDLE_KW ? "charging" : "-");
   if (!std::isnan(l.consumedAh)) {
     if (!std::isnan(l.capacityAh) && l.capacityAh > 0) lv_label_set_text_fmt(bUsed, "%.1f Ah  #%s of %.0f Ah#", fabsf(l.consumedAh), hx(C_MUTED), l.capacityAh);
