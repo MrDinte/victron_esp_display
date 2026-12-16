@@ -257,6 +257,26 @@ Owner (2026-12-15): "hide settings page from the swipes just accessible from the
   4"'s side arrows and swipes stay in the round you're in; only that round's dots show. The cog on Now (and
   "All settings" on Controls) opens Settings; Home leaves.
 
+## Shortcut buttons (0.7.0)
+
+Owner (2026-12-16): "shortcut buttons on the larger screen only like 7in and 4.3 and 4inc models ... a bar at bottom that
+has Home / Battery / Solar / Sensors / Settings" (knob unchanged). 7"/4.3": `SHORTCUTS[]` in ui.cpp replaces the old
+Controls/Home/Settings buttons in the bottom bar (active page highlighted, red update dot on Settings; status pill 290 px,
+brief wording). 4": `sideShortcuts()` in ui_round.cpp (`#ifdef GC_40`): Home, Battery, Solar down the left, Sensors,
+Settings down the right, in place of the side arrows; the round Home button is hidden there. Other pages (Controls,
+Batteries, AC, Tanks, Today, History) are reached by swiping. Owner asked to see designs before release from here on
+("show me design before rolling out"): render sim mock-ups and send them first.
+
+## Solar history per charger (0.7.0)
+
+Owner (2026-12-16): "can you get the solar history per controller on the screen?". `SolarCharger::days[SOLAR_DAYS]`
+(14, [0] today) from `solarcharger/+/History/Daily/<0..13>/Yield` (14 topics in TOPICS; store raised to 540 entries).
+7"/4.3": the Solar page has shorter tiles, a colour key per charger row and a "Last 14 days" chart below, a column a day
+stacked by charger (`chargerColor()`: shades of C_SOLAR), the day's total on top. Knob/4": "Tap for the last 14 days" on
+the Solar page opens an overlay (`buildSolarDays()`, like a pack's page; Back/Home/knob turn closes) with the chart and
+each charger's 14-day total. Shown only when 2+ days are known (PV inverters have none). Sim: `SIM_MPPT=1..4`,
+`SIM_SOLARDAYS=1` (knob/4"). Not confirmed on hardware.
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".

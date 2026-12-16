@@ -1,0 +1,81 @@
+# Changelog
+
+Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
+
+## 0.7.0 (2026-12-16)
+
+**Shortcut buttons** on the 7", 4.3" and 4" screens: Home, Battery, Solar, Sensors and Settings, one tap away from any page.
+The 7" and 4.3" have them in the bottom bar. The 4" has them down both sides, where the arrows were. The other pages
+(Controls, Batteries, AC, Tanks, Today, History) are still there: swipe to them. The knob is unchanged.
+
+![Shortcut buttons on the 7", 4.3" and 4"](docs/images/changelog/0.7.0-shortcuts.png)
+
+**Solar history for each charger**: the last 14 days, a column a day, split by charger (each charger has its own shade,
+the same as the square by its name), with the day's total on top.
+- 7" and 4.3": under the chargers on the Solar page.
+- Knob and 4": tap the Solar page ("Tap for the last 14 days"). Back, Home or a knob turn closes it.
+
+![Solar history per charger on every screen](docs/images/changelog/0.7.0-solar-history.png)
+
+## 0.6.9 (2026-12-15)
+
+- The Sensors page no longer jumps up and down when a Bluetooth thermometer drops out for a moment: it keeps its place
+  with its last reading for 3 minutes.
+- Settings is only reached from the cog (and Controls' "All settings"); it's out of the swipes and page dots.
+
+## 0.6.8 (2026-12-15)
+
+- 7": the backlight is checked again after waking and every few seconds, so the screen shouldn't stay dark after sleep.
+- "Full in ..." on the 7" Now page no longer runs across the rings.
+
+## 0.6.7 (2026-12-15)
+
+- Time to full: while charging, the Now and Battery pages show about how long until the battery is full.
+
+## 0.6.6 (2026-12-14)
+
+- 7": the panel timing from Waveshare's own demo (steadier picture).
+- Every screen shows black while asleep, so the picture can't burn in overnight.
+
+## 0.6.5 (2026-12-13)
+
+- 7": a brightness saved very low (while the buttons worked backwards) is reset to 100 % once.
+- 7": Brightness - / + also on the Settings & info page.
+
+## 0.6.4
+
+- Much less MQTT traffic while the screen sleeps (a snapshot every 4 minutes): saves the knob's battery and mobile data through VRM.
+
+## 0.6.3
+
+- Battery bridge: Bluetooth thermometers (Inkbird IBS-TH2 and others, Govee) sent to the GX device.
+
+## 0.6.0 - 0.6.2
+
+- The battery bridge: an ESP32-S3 board that reads WattCycle batteries over Bluetooth and sends them to the GX device.
+- A Batteries page on every screen: each battery's charge, cells, balancing, temperatures, cycles and BMS status.
+- Knob and 4": a Home button on every page; tap a battery for its own page.
+
+## 0.5.0 - 0.5.4
+
+- The 4" LCDwiki ES3C40P screen; the 4.3" Waveshare is back as well (four screens).
+- Fixes for VRM not connecting on the larger screens (memory).
+
+## 0.4.0 - 0.4.2
+
+- The knob's Controls, Sensors, round gauges and on-screen Wi-Fi picker on the 7" and 4.3"; first 4.3" release.
+- Venus OS-style Now page on the 7"; failed updates explained on screen; a watchdog restarts a frozen screen.
+
+## 0.3.0 - 0.3.2
+
+- Knob: Venus OS-style gauges, Controls page with relays and switches, Sensors page.
+- Screen sleep after 10 minutes; hourly update checks with a red dot.
+
+## 0.2.0 - 0.2.2
+
+- Connect through VRM from anywhere (a different network from the GX device).
+- Change Wi-Fi on the knob itself, no phone needed.
+
+## 0.1.0 (2026-12-08)
+
+- First release for the 7" and the round knob.
