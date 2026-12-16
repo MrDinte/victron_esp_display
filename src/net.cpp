@@ -166,6 +166,7 @@ static void load() {
   nvs_get_u8(h, "dimafter", &S.dimAfterMin);
   nvs_get_u8(h, "dimlevel", &S.dimLevel);
   nvs_get_u8(h, "sleepafter", &S.sleepAfterMin);
+  nvs_get_u8(h, "home", &S.homeStyle);
   if (nvs_get_u8(h, "nightdim", &u8) == ESP_OK) S.nightDim = u8;
   nvs_get_u16(h, "nstart", &S.nightStart);
   nvs_get_u16(h, "nend", &S.nightEnd);
@@ -203,6 +204,7 @@ static void save() {
   nvs_set_u8(h, "dimafter", S.dimAfterMin);
   nvs_set_u8(h, "dimlevel", S.dimLevel);
   nvs_set_u8(h, "sleepafter", S.sleepAfterMin);
+  nvs_set_u8(h, "home", S.homeStyle);
   nvs_set_u8(h, "nightdim", S.nightDim ? 1 : 0);
   nvs_set_u16(h, "nstart", S.nightStart);
   nvs_set_u16(h, "nend", S.nightEnd);
@@ -244,6 +246,12 @@ void setDimAfter(uint8_t minutes) {
 void setSleepAfter(uint8_t minutes) {
   std::lock_guard<std::mutex> g(lock);
   S.sleepAfterMin = minutes;
+  save();
+}
+
+void setHomeStyle(uint8_t style) {
+  std::lock_guard<std::mutex> g(lock);
+  S.homeStyle = style % HOME_STYLES;
   save();
 }
 
@@ -604,6 +612,9 @@ static std::string page(const std::string& message, bool good) {
   if (!tzListed) h += "<option value='" + esc(s.tz) + "' selected>" + esc(s.tz) + "</option>";
   h += "</select><label for=palette>Colours</label><select id=palette name=palette>";
   for (int i = 0; i < PALETTES; i++) h += "<option value=" + std::to_string(i) + (s.palette == i ? " selected" : "") + ">" + PALETTE_NAMES[i] + "</option>";
+  h += "</select><label for=home>Home page</label><select id=home name=home>";
+  static const char* HOME_TEXT[HOME_STYLES] = {"Round gauges", "Boxes, like the GX device's Overview"};
+  for (int i = 0; i < HOME_STYLES; i++) h += "<option value=" + std::to_string(i) + (s.homeStyle == i ? " selected" : "") + ">" + HOME_TEXT[i] + "</option>";
   h += "</select><label for=theme>Theme</label><select id=theme name=theme>";
   static const char* THEME_TEXT[3] = {"Dark", "Light", "Auto: light by day, dark during the night hours below"};
   for (int i = 0; i < 3; i++) h += "<option value=" + std::to_string(i) + (s.theme == i ? " selected" : "") + ">" + THEME_TEXT[i] + "</option>";
@@ -835,6 +846,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
     if (hasField(body, "theme")) S.theme = (uint8_t)constrain(strtol(formField(body, "theme").c_str(), nullptr, 10), 0L, 2L);
     S.dimAfterMin = (uint8_t)constrain(dimAfter, 0L, 60L);
     S.dimLevel = (uint8_t)dimLevel;
+    if (hasField(body, "home")) S.homeStyle = (uint8_t)constrain(strtol(formField(body, "home").c_str(), nullptr, 10), 0L, (long)HOME_STYLES - 1);
     if (hasField(body, "sleepafter")) S.sleepAfterMin = (uint8_t)constrain(strtol(formField(body, "sleepafter").c_str(), nullptr, 10), 0L, 120L);
     S.nightDim = nightDim;
     if (nightDim) S.nightStart = nStart, S.nightEnd = nEnd;

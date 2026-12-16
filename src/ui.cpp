@@ -259,7 +259,14 @@ static void buildCard(lv_obj_t* parent, Card& c, int x, int y, lv_color_t color,
   lv_obj_align(c.today, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 }
 
-static void buildNow(lv_obj_t* page) {
+static lv_obj_t *nowGauges, *nowBoxes;  // the two Home page styles (Settings: homeStyle)
+static void buildBoxes(lv_obj_t* page);
+
+static void buildNow(lv_obj_t* tilePage) {
+  nowGauges = plain(tilePage);
+  lv_obj_set_size(nowGauges, W, BODY_H);
+  lv_obj_clear_flag(nowGauges, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* page = nowGauges;
   // the round gauge: the battery outermost on the left, then the tanks; solar, AC in and the loads on the right
   for (int i = 0; i < MAX_LEFT; i++) gLeft[i] = gaugeArc(page, i, true);
   for (int i = 0; i < MAX_RIGHT; i++) gRight[i] = gaugeArc(page, i, false), gPeak[i] = 0;
@@ -328,7 +335,14 @@ static void buildNow(lv_obj_t* page) {
   buildCard(page, cDcLoad, xr, y1, C_DC, ICON_BULB, "DC loads", P_TODAY);
 
 
+  nowBoxes = plain(tilePage);
+  lv_obj_set_size(nowBoxes, W, BODY_H);
+  lv_obj_clear_flag(nowBoxes, LV_OBJ_FLAG_CLICKABLE);
+  buildBoxes(nowBoxes);
+  lv_obj_add_flag(nowBoxes, LV_OBJ_FLAG_HIDDEN);
+
   // covers the whole page; taps don't reach the page underneath
+  page = tilePage;
   setupBox = plain(page);
   lv_obj_set_size(setupBox, W, BODY_H);
   lv_obj_set_style_bg_color(setupBox, C_BG, 0);
@@ -453,6 +467,247 @@ static void setToday(Card& c, float kwh) {
   else lv_label_set_text_fmt(c.today, "Today  #%s %.2f kWh#", hx(C_INK), kwh);
 }
 
+
+
+// ---- Home page, "Boxes" style: like the GX device's Overview (owner, 2026-12-17: "a new dashboard so we can switch
+// the whole thing so home page looks more like a cerbogx with the boxes"). Where power comes from on the left (AC,
+// solar), the inverter/charger and the battery in the middle, where it goes on the right (AC loads, DC loads), joined
+// by lines with dots that run the way the power flows. Tap a box for its page.
+struct Box {
+  lv_obj_t *box, *icon, *title, *value, *unit, *state, *l1, *l2, *fill;
+};
+static Box bxAcIn, bxSolar, bxInv, bxBatt, bxAcLoad, bxDcLoad;
+struct Flow {
+  int x0, y0, len;  // where the line starts, its length
+  bool down;        // vertical (else across)
+  lv_obj_t* dot[3];
+  int dir;          // +1 along, -1 back, 0 still
+};
+static Flow fAcIn, fAcLoad, fInvBatt, fSolar, fDc;
+static uint32_t boxesSeen = 0;  // dots only move while the page is being updated (not while the screen sleeps)
+
+static constexpr int BX_L = 24, BX_C = 356, BX_R = 764, BX_SW = 236, BX_CW = 312;  // columns: x and widths
+static constexpr int BX_T = 12, BX_TH = 196, BX_B = 254, BX_BH = 198;              // rows: y and heights
+
+static void buildBox(lv_obj_t* parent, Box& b, int x, int y, int w, int h, lv_color_t color, const char* icon, const char* name,
+                     int page, bool bigText = false) {
+  b.box = tile(parent, x, y, w, h);
+  lv_obj_set_style_border_width(b.box, 2, 0);
+  lv_obj_set_style_border_color(b.box, lv_color_mix(color, C_TILE, 110), 0);
+  lv_obj_set_style_clip_corner(b.box, true, 0);
+  lv_obj_set_style_bg_color(b.box, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_add_flag(b.box, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(b.box, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
+  b.fill = nullptr;
+  b.icon = label(b.box, &eh_icons_28, color, icon);
+  lv_obj_align(b.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+  b.title = label(b.box, &lv_font_montserrat_20, C_MUTED, name);
+  lv_obj_set_width(b.title, w - 32 - 42);
+  lv_label_set_long_mode(b.title, LV_LABEL_LONG_DOT);
+  lv_obj_align(b.title, LV_ALIGN_TOP_LEFT, 42, 3);
+  if (bigText) {  // the inverter/charger: its state in words
+    b.value = label(b.box, &lv_font_montserrat_32, C_INK, "\xE2\x80\x93");
+    lv_obj_set_width(b.value, w - 32);
+    lv_label_set_long_mode(b.value, LV_LABEL_LONG_DOT);
+    lv_obj_align(b.value, LV_ALIGN_LEFT_MID, 0, -6);
+    b.unit = nullptr;
+  } else {
+    lv_obj_t* row = plain(b.box);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(row, LV_ALIGN_LEFT_MID, 0, -6);
+    b.value = label(row, &eh_num_56, color, "\xE2\x80\x93");
+    b.unit = label(row, &lv_font_montserrat_22, C_MUTED, "W");
+    lv_obj_set_style_pad_bottom(b.unit, 8, 0);
+  }
+  b.state = nullptr;
+  b.l1 = label(b.box, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_set_width(b.l1, w - 32);
+  lv_label_set_long_mode(b.l1, LV_LABEL_LONG_DOT);
+  lv_label_set_recolor(b.l1, true);
+  lv_obj_align(b.l1, LV_ALIGN_BOTTOM_LEFT, 0, -26);
+  b.l2 = label(b.box, &lv_font_montserrat_18, C_MUTED, "");
+  lv_obj_set_width(b.l2, w - 32);
+  lv_label_set_long_mode(b.l2, LV_LABEL_LONG_DOT);
+  lv_label_set_recolor(b.l2, true);
+  lv_obj_align(b.l2, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+}
+
+static void buildFlow(lv_obj_t* parent, Flow& f, int x0, int y0, int len, bool down) {
+  f.x0 = x0, f.y0 = y0, f.len = len, f.down = down, f.dir = 0;
+  lv_obj_t* line = plain(parent);
+  lv_obj_clear_flag(line, LV_OBJ_FLAG_CLICKABLE);
+  if (down) lv_obj_set_pos(line, x0 - 2, y0), lv_obj_set_size(line, 4, len);
+  else lv_obj_set_pos(line, x0, y0 - 2), lv_obj_set_size(line, len, 4);
+  lv_obj_set_style_bg_color(line, C_FAINT, 0);
+  lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+  for (lv_obj_t*& d : f.dot) {
+    d = plain(parent);
+    lv_obj_clear_flag(d, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(d, 12, 12);
+    lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+    lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+/** Dots on a line: shown and coloured when power flows (kW > 0 along, < 0 back), hidden when idle. */
+static void setFlow(Flow& f, float kw, lv_color_t c) {
+  f.dir = std::isnan(kw) || fabsf(kw) < IDLE_KW ? 0 : kw > 0 ? 1 : -1;
+  for (lv_obj_t* d : f.dot) {
+    lv_obj_set_style_bg_color(d, c, 0);
+    f.dir ? lv_obj_clear_flag(d, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void moveDots(Flow& f, uint32_t ms) {
+  if (!f.dir) return;
+  for (int i = 0; i < 3; i++) {
+    const int along = (int)((ms / 25 + (uint32_t)(i * f.len / 3)) % (uint32_t)f.len);  // 40 px a second
+    const int p = f.dir > 0 ? along : f.len - along;
+    if (f.down) lv_obj_set_pos(f.dot[i], f.x0 - 6, f.y0 + p - 6);
+    else lv_obj_set_pos(f.dot[i], f.x0 + p - 6, f.y0 - 6);
+  }
+}
+
+static void buildBoxes(lv_obj_t* page) {
+  // the lines first, under the boxes
+  const int yT = BX_T + BX_TH / 2, yB = BX_B + BX_BH / 2, cx = BX_C + BX_CW / 2;
+  buildFlow(page, fAcIn, BX_L + BX_SW, yT, BX_C - BX_L - BX_SW, false);
+  buildFlow(page, fAcLoad, BX_C + BX_CW, yT, BX_R - BX_C - BX_CW, false);
+  buildFlow(page, fInvBatt, cx, BX_T + BX_TH, BX_B - BX_T - BX_TH, true);
+  buildFlow(page, fSolar, BX_L + BX_SW, yB, BX_C - BX_L - BX_SW, false);
+  buildFlow(page, fDc, BX_C + BX_CW, yB, BX_R - BX_C - BX_CW, false);
+  buildBox(page, bxAcIn, BX_L, BX_T, BX_SW, BX_TH, C_ACIN, ICON_PLUG, "AC", P_AC);
+  buildBox(page, bxSolar, BX_L, BX_B, BX_SW, BX_BH, C_SOLAR, ICON_SUN, "Solar", P_SOLAR);
+  buildBox(page, bxInv, BX_C, BX_T, BX_CW, BX_TH, C_ACCENT, ICON_BOLT, "Inverter / charger", P_AC, true);
+  buildBox(page, bxBatt, BX_C, BX_B, BX_CW, BX_BH, C_BATT, ICON_BATT, "Battery", P_BATT);
+  buildBox(page, bxAcLoad, BX_R, BX_T, BX_SW, BX_TH, C_LOAD, ICON_HOME, "AC loads", P_AC);
+  buildBox(page, bxDcLoad, BX_R, BX_B, BX_SW, BX_BH, C_DC, ICON_BULB, "DC loads", P_TODAY);
+  // the battery fills from the bottom with its charge, behind its numbers
+  bxBatt.fill = plain(bxBatt.box);
+  lv_obj_clear_flag(bxBatt.fill, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(bxBatt.fill, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_style_bg_opa(bxBatt.fill, LV_OPA_COVER, 0);
+  lv_obj_move_to_index(bxBatt.fill, 0);
+  bxBatt.state = label(bxBatt.box, &lv_font_montserrat_22, C_BATT, "");
+  lv_obj_align(bxBatt.state, LV_ALIGN_TOP_RIGHT, 0, 1);
+  lv_timer_create(
+      [](lv_timer_t*) {
+        if (lv_tick_elaps(boxesSeen) > 3000) return;
+        const uint32_t ms = lv_tick_get();
+        for (Flow* f : {&fAcIn, &fAcLoad, &fInvBatt, &fSolar, &fDc}) moveDots(*f, ms);
+      },
+      40, nullptr);
+}
+
+static void boxPower(Box& b, float kw) {
+  char v[16];
+  const char* u;
+  fmtPower(v, sizeof v, &u, kw);
+  lv_label_set_text(b.value, std::isnan(kw) ? "\xE2\x80\x93" : v);
+  if (b.unit) lv_label_set_text(b.unit, u);
+}
+
+static const char* invModeName(int m) {
+  switch (m) {
+    case 1: return "Charger only";
+    case 2: return "Inverter only";
+    case 3: return "On";
+    case 4: return "Off";
+    default: return "";
+  }
+}
+
+static void updateBoxes(const Live& l, const Settings& s, bool ok) {
+  boxesSeen = lv_tick_get();
+  lv_label_set_text(bxAcIn.title, acInName(l, s));
+  if (!ok) {
+    for (Box* b : {&bxAcIn, &bxSolar, &bxInv, &bxBatt, &bxAcLoad, &bxDcLoad}) {
+      lv_label_set_text(b->value, "\xE2\x80\x93");
+      lv_label_set_text(b->l1, "");
+      lv_label_set_text(b->l2, "");
+    }
+    lv_label_set_text(bxBatt.state, "");
+    lv_obj_set_height(bxBatt.fill, 0);
+    for (Flow* f : {&fAcIn, &fAcLoad, &fInvBatt, &fSolar, &fDc}) setFlow(*f, NAN, C_FAINT);
+    return;
+  }
+  const DayRecord d = data::today();
+  const char* ink = hx(C_INK);
+  // AC input
+  const bool acOn = l.acConnected || fabsf(l.acIn) > IDLE_KW;
+  boxPower(bxAcIn, acOn ? fabsf(l.acIn) : 0);
+  lv_obj_set_style_text_color(bxAcIn.value, acOn ? C_ACIN : C_MUTED, 0);
+  if (!acOn) lv_label_set_text(bxAcIn.l1, "Not connected");
+  else if (!std::isnan(l.acInV))
+    lv_label_set_text_fmt(bxAcIn.l1, "%.0f V  %.1f A  %.0f Hz", l.acInV, std::isnan(l.acInA) ? 0.0f : l.acInA, std::isnan(l.acInHz) ? 0.0f : l.acInHz);
+  else lv_label_set_text(bxAcIn.l1, "Connected");
+  if (!std::isnan(l.acInLimit) && acOn) lv_label_set_text_fmt(bxAcIn.l2, "Limit  #%s %.0f A#", ink, l.acInLimit);
+  else if (d.date) lv_label_set_text_fmt(bxAcIn.l2, "Today  #%s %.2f kWh#", ink, d.acIn);
+  else lv_label_set_text(bxAcIn.l2, "");
+  // solar
+  boxPower(bxSolar, l.solar);
+  if (l.solar > IDLE_KW && l.nMppt && l.mppt[0].state >= 0)
+    lv_label_set_text_fmt(bxSolar.l1, l.nMppt > 1 ? "%s - %d chargers" : "%s", stateName(l.mppt[0].state), l.nMppt);
+  else lv_label_set_text(bxSolar.l1, l.solar > IDLE_KW ? "Generating" : "Not generating");
+  const float sToday = d.date ? d.solar : l.solarToday;
+  if (!std::isnan(sToday)) lv_label_set_text_fmt(bxSolar.l2, "Today  #%s %.2f kWh#", ink, sToday);
+  else lv_label_set_text(bxSolar.l2, "");
+  // the inverter/charger
+  lv_label_set_text(bxInv.title, l.invName[0] ? l.invName : "Inverter / charger");
+  lv_label_set_text(bxInv.value, l.sysState >= 0 ? stateName(l.sysState) : l.invName[0] ? "On" : "Not found");
+  if (l.invMode >= 1) lv_label_set_text_fmt(bxInv.l1, "Mode  #%s %s#", ink, invModeName(l.invMode));
+  else lv_label_set_text(bxInv.l1, "");
+  if (!std::isnan(l.acOutV) && l.acOutV > 50)
+    lv_label_set_text_fmt(bxInv.l2, "Out  #%s %.0f V  %.0f Hz#", ink, l.acOutV, std::isnan(l.acOutHz) ? 0.0f : l.acOutHz);
+  else lv_label_set_text(bxInv.l2, "");
+  // the battery
+  const bool low = socLow(l, s);
+  const lv_color_t bc = low ? C_WARN : C_BATT;
+  if (!std::isnan(l.soc)) lv_label_set_text_fmt(bxBatt.value, "%d", (int)lroundf(l.soc));
+  else lv_label_set_text(bxBatt.value, "\xE2\x80\x93");
+  lv_label_set_text(bxBatt.unit, "%");
+  lv_obj_set_style_text_color(bxBatt.value, bc, 0);
+  lv_obj_set_style_text_color(bxBatt.icon, bc, 0);
+  lv_obj_set_style_bg_color(bxBatt.fill, lv_color_mix(bc, C_TILE, 60), 0);
+  const int fh = std::isnan(l.soc) ? 0 : (int)lroundf(BX_BH * constrain(l.soc, 0.0f, 100.0f) / 100);
+  lv_obj_set_size(bxBatt.fill, BX_CW, fh);
+  lv_obj_set_pos(bxBatt.fill, -16, BX_BH - 16 - fh);  // from the box's edge, past its padding
+  lv_label_set_text(bxBatt.state, l.battery > IDLE_KW ? "Charging" : l.battery < -IDLE_KW ? "Discharging" : "Idle");
+  lv_obj_set_style_text_color(bxBatt.state, bc, 0);
+  {
+    char p[24];
+    fmtPowerUnit(p, sizeof p, fabsf(l.battery));
+    if (!std::isnan(l.battV)) lv_label_set_text_fmt(bxBatt.l1, "#%s %.2f V   %+.1f A   %s#", ink, l.battV, std::isnan(l.battA) ? 0.0f : l.battA, p);
+    else lv_label_set_text_fmt(bxBatt.l1, "#%s %s#", ink, p);
+    char t[24];
+    const float tf = timeToFullMin(l);
+    if (l.battery < -IDLE_KW && duration(t, sizeof t, l.ttgMin)) lv_label_set_text_fmt(bxBatt.l2, "#%s %s left#", ink, t);
+    else if (duration(t, sizeof t, tf)) lv_label_set_text_fmt(bxBatt.l2, "#%s Full in %s#", ink, t);
+    else lv_label_set_text(bxBatt.l2, "");
+  }
+  // the loads
+  boxPower(bxAcLoad, l.acLoad);
+  if (!std::isnan(l.acOutV) && l.acOutV > 50) lv_label_set_text_fmt(bxAcLoad.l1, "%.0f V  %.0f Hz", l.acOutV, std::isnan(l.acOutHz) ? 0.0f : l.acOutHz);
+  else lv_label_set_text(bxAcLoad.l1, l.acLoad > IDLE_KW ? "In use" : "Off");
+  if (d.date) lv_label_set_text_fmt(bxAcLoad.l2, "Today  #%s %.2f kWh#", ink, d.acLoad);
+  else lv_label_set_text(bxAcLoad.l2, "");
+  boxPower(bxDcLoad, l.dcLoad);
+  lv_label_set_text(bxDcLoad.l1, std::isnan(l.dcLoad) ? "Not measured" : l.dcLoad > IDLE_KW ? "In use" : "Idle");
+  if (d.date && !std::isnan(l.dcLoad)) lv_label_set_text_fmt(bxDcLoad.l2, "Today  #%s %.2f kWh#", ink, d.dcLoad);
+  else lv_label_set_text(bxDcLoad.l2, "");
+  // the flows: AC in -> inverter -> AC loads; inverter <-> battery; solar -> battery -> DC loads
+  setFlow(fAcIn, acOn ? l.acIn : 0, C_ACIN);
+  setFlow(fAcLoad, l.acLoad, C_LOAD);
+  setFlow(fInvBatt, (acOn ? l.acIn : 0) - (std::isnan(l.acLoad) ? 0 : l.acLoad), C_BATT);
+  setFlow(fSolar, l.solar, C_SOLAR);
+  setFlow(fDc, l.dcLoad, C_DC);
+  for (Flow* f : {&fAcIn, &fAcLoad, &fInvBatt, &fSolar, &fDc}) moveDots(*f, lv_tick_get());
+}
 
 // ---- Settings & info page --------------------------------------------------------
 static lv_obj_t* infoRow(lv_obj_t* parent, const char* name) {
@@ -825,6 +1080,14 @@ void update() {
 
   // ---- Now page
   updateSetup(s);
+  if (s.homeStyle == 1) {
+    lv_obj_add_flag(nowGauges, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(nowBoxes, LV_OBJ_FLAG_HIDDEN);
+    if (page == P_NOW) updateBoxes(l, s, ok);
+    return;
+  }
+  lv_obj_clear_flag(nowGauges, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(nowBoxes, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(cAcIn.title, acInName(l, s));
   if (!ok) {
     for (Card* c : {&cSolar, &cAcIn, &cAcLoad, &cDcLoad}) {
