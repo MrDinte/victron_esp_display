@@ -38,6 +38,7 @@ struct Settings {
   uint8_t theme = 0;            // 0 dark, 1 light, 2 auto (light by day, dark during the night hours below)
   uint8_t dimAfterMin = 5;      // dim after this many minutes without a touch; 0 = always on
   uint8_t dimLevel = 10;        // brightness when dimmed, %; 0 = backlight off
+  uint8_t homeStyle = 0;        // Home page: 0 round gauges, 1 boxes like the GX device's Overview
   uint8_t sleepAfterMin = 10;   // backlight off after this many minutes without a touch; 0 = never
   bool nightDim = true;         // also dim overnight
   uint16_t nightStart = 20 * 60, nightEnd = 7 * 60;  // minutes after midnight
@@ -50,6 +51,8 @@ struct Settings {
 
 static constexpr int PALETTES = 6;
 /** Palette names, index = Settings::palette. */
+static constexpr int HOME_STYLES = 2;
+inline const char* const HOME_STYLE_NAMES[HOME_STYLES] = {"Gauges", "Boxes"};
 inline const char* const PALETTE_NAMES[PALETTES] = {"Victron", "Sunset", "Forest", "Mono", "Red", "Neon"};
 /** Theme names, index = Settings::theme. */
 inline const char* const THEME_NAMES[3] = {"Dark", "Light", "Auto"};
@@ -107,6 +110,7 @@ void setPalette(uint8_t palette);
 void setTheme(uint8_t theme);
 void setDimAfter(uint8_t minutes);
 void setSleepAfter(uint8_t minutes);
+void setHomeStyle(uint8_t style);
 void setBrightness(uint8_t percent);
 /** Battery bridge: save the batteries' Bluetooth addresses (found by themselves). */
 void setPackAddrs(const std::string& addrs);

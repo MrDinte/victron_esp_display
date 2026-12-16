@@ -112,6 +112,7 @@ void restart() {}
 void setPalette(uint8_t p) { S.palette = p; }
 void setDimAfter(uint8_t m) { S.dimAfterMin = m; }
 void setSleepAfter(uint8_t m) { S.sleepAfterMin = m; }
+void setHomeStyle(uint8_t m) { S.homeStyle = m % HOME_STYLES; }
 void setTheme(uint8_t t) { S.theme = t; }
 void setBrightness(uint8_t b) { S.brightness = b; }
 int wifiRssi() { return -58; }
@@ -303,6 +304,7 @@ int main(int argc, char** argv) {
     snprintf(L.portal, sizeof L.portal, "%s", S.portalId.c_str());
   }
   if (getenv("SIM_SHORE_NAME")) S.acName = (uint8_t)atoi(getenv("SIM_SHORE_NAME"));
+  if (getenv("SIM_HOME")) S.homeStyle = (uint8_t)atoi(getenv("SIM_HOME"));  // 1 = boxes
   if (getenv("SIM_PALETTE")) S.palette = (uint8_t)atoi(getenv("SIM_PALETTE"));
   if (getenv("SIM_LIGHT")) S.theme = 1;
   if (getenv("SIM_F")) S.celsius = false;

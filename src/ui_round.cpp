@@ -48,7 +48,7 @@ static lv_obj_t *gLeft[G_N], *gRight[G_N];
 static float gPeak[G_N] = {0.4f, 1.0f, 0.6f};  // kW, the least each gauge goes up to
 // Controls: relays and switches, then screen shortcuts
 static lv_obj_t *qRow[MAX_SWITCHES], *qName[MAX_SWITCHES], *qSw[MAX_SWITCHES], *qHold[MAX_SWITCHES];
-static lv_obj_t *qNone, *qNote, *qBright, *qTheme, *qPal;
+static lv_obj_t *qNone, *qNote, *qBright, *qTheme, *qPal, *qHome;
 static char qPath[MAX_SWITCHES][72];
 static int qWant[MAX_SWITCHES];
 static uint32_t qAt[MAX_SWITCHES];  // when the screen asked the GX to switch it (0 = not waiting)
@@ -110,6 +110,13 @@ static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 
 // ---- helpers -------------------------------------------------------------------
 static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+// The Home page "Boxes" style is on the 4" only; the knob keeps the round gauges (owner, 2026-12-17)
+#ifdef GC_40
+static constexpr bool HOME_BOXES = true;
+#else
+static constexpr bool HOME_BOXES = false;
+#endif
+static bool boxesHome(const Settings& s) { return HOME_BOXES && s.homeStyle == 1; }
 
 static void syncHome();
 static void openPack(int i);
@@ -232,7 +239,12 @@ static lv_obj_t* gauge(lv_obj_t* parent, int i, bool right) {
   return a;
 }
 
+static lv_obj_t* nTile;  // the Now page
+static void roundBoxes(lv_obj_t* t);
+
 static void roundNow(lv_obj_t* t) {
+  nTile = t;
+  if (HOME_BOXES) roundBoxes(t);
   nBody = plain(t);
   lv_obj_set_size(nBody, S, S);
   for (int i = 0; i < G_N; i++) {
@@ -241,7 +253,7 @@ static void roundNow(lv_obj_t* t) {
   }
   // shortcuts at the top: Controls and Settings
   auto shortcut = [](int dx, const char* sym, lv_event_cb_t cb) -> lv_obj_t* {
-    lv_obj_t* b = lv_btn_create(nBody);
+    lv_obj_t* b = lv_btn_create(nTile);  // on the page itself: both Home styles keep them
     lv_obj_set_size(b, 46, 46);
     lv_obj_align(b, LV_ALIGN_TOP_MID, dx, 12);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
@@ -253,8 +265,15 @@ static void roundNow(lv_obj_t* t) {
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
     return b;
   };
-  shortcut(-29, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
-  lv_obj_t* setBtn = shortcut(29, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  const int gap = HOME_BOXES ? 54 : 29;
+  shortcut(-gap, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
+  // switch the whole Home page between the round gauges and the boxes
+  if (HOME_BOXES)
+    shortcut(0, LV_SYMBOL_SHUFFLE, [](lv_event_t*) {
+      net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES));
+      update();
+    });
+  lv_obj_t* setBtn = shortcut(gap, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
   // red dot on the Settings shortcut while a newer firmware version is available
   lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_pad_all(setBtn, 0, 0);
@@ -1002,6 +1021,7 @@ static void roundControls(lv_obj_t* t) {
   lv_obj_align(qBright, LV_ALIGN_CENTER, 0, 0);
   qTheme = ctlPill(list, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
   qPal = ctlPill(list, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
+  qHome = HOME_BOXES ? ctlPill(list, [](lv_event_t*) { net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES)); }) : nullptr;
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { openWifiPicker(); }), LV_SYMBOL_WIFI "  Change Wi-Fi");
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { goPage(P_SET); }), LV_SYMBOL_SETTINGS "  All settings");
 }
@@ -1035,6 +1055,7 @@ static void updateControls(const Live& l, const Settings& s, bool ok) {
   lv_label_set_text_fmt(qBright, "Brightness %d%%", s.brightness);
   lv_label_set_text_fmt(qTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
   lv_label_set_text_fmt(qPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
+  if (qHome) lv_label_set_text_fmt(qHome, "Home: %s", HOME_STYLE_NAMES[s.homeStyle % HOME_STYLES]);
 }
 
 // ---- This screen: its own battery, brightness, dimming, Wi-Fi signal ----------------
@@ -1802,6 +1823,173 @@ void knob(int clicks) {
 void setRanges(int) {}  // the round screen has no range buttons
 
 // ---- update --------------------------------------------------------------------
+
+// ---- Now page, "Boxes" style: like the GX device's Overview (owner, 2026-12-17: "a new dashboard so we can switch the
+// whole thing so home page looks more like a cerbogx with the boxes"). AC and the inverter/charger along the top; solar,
+// the battery and AC loads across the middle; DC loads under the battery. Short lines with a dot running the way the
+// power flows. Tap a box for its page.
+struct RBox {
+  lv_obj_t *box, *title, *value, *sub, *fill;
+};
+static lv_obj_t* nBoxes;
+static RBox rAcIn, rInv, rSolar, rBatt, rAcLoad, rDc;
+struct RFlow {
+  int x0, y0, len;
+  bool down;
+  lv_obj_t* dot;
+  int dir;
+};
+static RFlow qAcIn, qAcLoad, qInvBatt, qSolar, qDc;
+static uint32_t boxesSeen = 0;
+
+static void roundBox(lv_obj_t* parent, RBox& b, int x, int y, int w, int h, lv_color_t color, const char* name, int page,
+                     const lv_font_t* valueFont) {
+  lv_obj_t* o = b.box = plain(parent);
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  lv_obj_set_style_radius(o, 12, 0);
+  lv_obj_set_style_bg_color(o, C_TILE, 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(o, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_border_width(o, 2, 0);
+  lv_obj_set_style_border_color(o, lv_color_mix(color, C_TILE, 110), 0);
+  lv_obj_set_style_clip_corner(o, true, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(o, [](lv_event_t* e) { goPage((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED,
+                      (void*)(intptr_t)page);
+  b.fill = nullptr;
+  auto line = [&](const lv_font_t* f, lv_color_t c) {
+    lv_obj_t* l = label(o, f, c, "");
+    lv_obj_set_width(l, w - 10);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    (lv_obj_set_height)(l, lv_font_get_line_height(f));  // one line each, dots when too long
+    lv_label_set_recolor(l, true);
+    return l;
+  };
+  b.title = line(&lv_font_montserrat_12, C_MUTED);
+  lv_label_set_text(b.title, name);
+  b.value = line(valueFont, color);
+  b.sub = line(&lv_font_montserrat_12, C_MUTED);
+}
+
+/** Stack a box's lines down its middle: title, value, sub (when it has text). */
+static void stackBox(RBox& b) {
+  lv_obj_t* ls[3] = {b.title, b.value, b.sub};
+  int h = 0, n = 0;
+  for (lv_obj_t* l : ls)
+    if (lv_label_get_text(l)[0]) h += lv_font_get_line_height(lv_obj_get_style_text_font(l, 0)), n++;
+  // real pixels: read back from LVGL
+  int y = (lv_obj_get_height(b.box) - h) / 2;
+  for (lv_obj_t* l : ls) {
+    if (!lv_label_get_text(l)[0]) continue;
+    (lv_obj_align)(l, LV_ALIGN_TOP_MID, 0, y);
+    y += lv_font_get_line_height(lv_obj_get_style_text_font(l, 0));
+  }
+}
+
+static void roundFlow(lv_obj_t* parent, RFlow& f, int x0, int y0, int len, bool down) {
+  f.x0 = x0, f.y0 = y0, f.len = len, f.down = down, f.dir = 0;
+  lv_obj_t* line = plain(parent);
+  if (down) lv_obj_set_pos(line, x0 - 1, y0), lv_obj_set_size(line, 3, len);
+  else lv_obj_set_pos(line, x0, y0 - 1), lv_obj_set_size(line, len, 3);
+  lv_obj_set_style_bg_color(line, C_FAINT, 0);
+  lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+  f.dot = plain(parent);
+  lv_obj_set_size(f.dot, 8, 8);
+  lv_obj_set_style_radius(f.dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(f.dot, LV_OPA_COVER, 0);
+  lv_obj_add_flag(f.dot, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void setRFlow(RFlow& f, float kw, lv_color_t c) {
+  f.dir = std::isnan(kw) || fabsf(kw) < IDLE_KW ? 0 : kw > 0 ? 1 : -1;
+  lv_obj_set_style_bg_color(f.dot, c, 0);
+  show(f.dot, f.dir != 0);
+}
+
+static void moveRDot(RFlow& f, uint32_t ms) {
+  if (!f.dir) return;
+  const int along = (int)((ms / 40) % (uint32_t)(f.len + 1));  // 25 px a second
+  const int p = f.dir > 0 ? along : f.len - along;
+  if (f.down) lv_obj_set_pos(f.dot, f.x0 - 4, f.y0 + p - 4);
+  else lv_obj_set_pos(f.dot, f.x0 + p - 4, f.y0 - 4);
+}
+
+static void roundBoxes(lv_obj_t* t) {
+  nBoxes = plain(t);
+  lv_obj_set_size(nBoxes, S, S);
+  lv_obj_clear_flag(nBoxes, LV_OBJ_FLAG_CLICKABLE);
+  // rows: 58..116 (AC, inverter), 132..230 (solar, battery, AC loads), 246..292 (DC loads)
+  roundFlow(nBoxes, qAcIn, 170, 87, 20, false);
+  roundFlow(nBoxes, qAcLoad, 300, 116, 16, true);
+  roundFlow(nBoxes, qInvBatt, 215, 116, 16, true);
+  roundFlow(nBoxes, qSolar, 104, 181, 16, false);
+  roundFlow(nBoxes, qDc, C, 230, 16, true);
+  roundBox(nBoxes, rAcIn, 44, 58, 126, 58, C_ACIN, "AC", P_AC, &lv_font_montserrat_20);
+  roundBox(nBoxes, rInv, 190, 58, 126, 58, C_INK, "Inverter", P_AC, &lv_font_montserrat_16);
+  roundBox(nBoxes, rSolar, 14, 132, 90, 98, C_SOLAR, "Solar", P_SOLAR, &lv_font_montserrat_20);
+  roundBox(nBoxes, rBatt, 120, 132, 120, 98, C_BATT, "Battery", P_BATT, &lv_font_montserrat_36);
+  roundBox(nBoxes, rAcLoad, 256, 132, 90, 98, C_LOAD, "AC loads", P_AC, &lv_font_montserrat_20);
+  roundBox(nBoxes, rDc, 120, 246, 120, 46, C_DC, "DC loads", P_TODAY, &lv_font_montserrat_16);
+  rBatt.fill = plain(rBatt.box);
+  lv_obj_clear_flag(rBatt.fill, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_opa(rBatt.fill, LV_OPA_COVER, 0);
+  lv_obj_set_width(rBatt.fill, 120);
+  lv_obj_move_to_index(rBatt.fill, 0);
+  lv_timer_create(
+      [](lv_timer_t*) {
+        if (lv_tick_elaps(boxesSeen) > 3000) return;
+        const uint32_t ms = lv_tick_get();
+        for (RFlow* f : {&qAcIn, &qAcLoad, &qInvBatt, &qSolar, &qDc}) moveRDot(*f, ms);
+      },
+      40, nullptr);
+  lv_obj_add_flag(nBoxes, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void updateBoxes(const Live& l, const Settings& s, bool ok, bool low) {
+  boxesSeen = lv_tick_get();
+  char b[32];
+  lv_label_set_text(rAcIn.title, acInName(l, s));
+  const bool acOn = ok && (l.acConnected || fabsf(l.acIn) > IDLE_KW);
+  lv_label_set_text(rAcIn.value, !ok ? DASH : acOn ? power(b, sizeof b, fabsf(l.acIn)) : "0 W");
+  lv_obj_set_style_text_color(rAcIn.value, acOn ? C_ACIN : C_MUTED, 0);
+  lv_label_set_text(rAcIn.sub, ok && !acOn ? "Not connected" : "");
+  lv_label_set_text(rInv.title, l.invName[0] ? l.invName : "Inverter / charger");
+  lv_label_set_text(rInv.value, !ok ? DASH : l.sysState >= 0 ? stateName(l.sysState) : l.invName[0] ? "On" : "None");
+  lv_label_set_text(rSolar.value, ok ? power(b, sizeof b, l.solar) : DASH);
+  if (ok && !std::isnan(l.solarToday)) lv_label_set_text_fmt(rSolar.sub, "%.1f kWh", l.solarToday);
+  else lv_label_set_text(rSolar.sub, "");
+  lv_label_set_text(rAcLoad.value, ok ? power(b, sizeof b, l.acLoad) : DASH);
+  if (ok && !std::isnan(l.acOutV) && l.acOutV > 50) lv_label_set_text_fmt(rAcLoad.sub, "%.0f V", l.acOutV);
+  else lv_label_set_text(rAcLoad.sub, "");
+  lv_label_set_text(rDc.value, !ok ? DASH : std::isnan(l.dcLoad) ? "Not measured" : power(b, sizeof b, l.dcLoad));
+  lv_label_set_text(rDc.sub, "");
+  // the battery: its charge fills the box from the bottom
+  const lv_color_t bc = low ? C_WARN : C_BATT;
+  if (ok && !std::isnan(l.soc)) lv_label_set_text_fmt(rBatt.value, "%d%%", (int)lroundf(l.soc));
+  else lv_label_set_text(rBatt.value, DASH);
+  lv_obj_set_style_text_color(rBatt.value, bc, 0);
+  lv_obj_set_style_bg_color(rBatt.fill, lv_color_mix(bc, C_TILE, 60), 0);
+  const int fh = ok && !std::isnan(l.soc) ? (int)lroundf(98 * constrain(l.soc, 0.0f, 100.0f) / 100) : 0;
+  lv_obj_set_height(rBatt.fill, fh);
+  lv_obj_set_y(rBatt.fill, 98 - fh);
+  fmtPowerUnit(b, sizeof b, fabsf(l.battery));
+  if (!ok) lv_label_set_text(rBatt.sub, "");
+  else if (l.battery > IDLE_KW) lv_label_set_text_fmt(rBatt.sub, LV_SYMBOL_CHARGE " %s", b);
+  else if (l.battery < -IDLE_KW) lv_label_set_text_fmt(rBatt.sub, "-%s", b);
+  else lv_label_set_text(rBatt.sub, "Idle");
+  for (RBox* x : {&rAcIn, &rInv, &rSolar, &rBatt, &rAcLoad, &rDc}) stackBox(*x);
+  // flows: AC in -> inverter -> AC loads; inverter <-> battery; solar -> battery -> DC loads
+  setRFlow(qAcIn, acOn ? l.acIn : NAN, C_ACIN);
+  setRFlow(qAcLoad, ok ? l.acLoad : NAN, C_LOAD);
+  setRFlow(qInvBatt, ok ? (acOn ? l.acIn : 0) - (std::isnan(l.acLoad) ? 0 : l.acLoad) : NAN, C_BATT);
+  setRFlow(qSolar, ok ? l.solar : NAN, C_SOLAR);
+  setRFlow(qDc, ok ? l.dcLoad : NAN, C_DC);
+  for (RFlow* f : {&qAcIn, &qAcLoad, &qInvBatt, &qSolar, &qDc}) moveRDot(*f, lv_tick_get());
+}
+
 static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
   char b[32];
   const bool needSetup = net::apMode() || (!s.demo && !gxSetUp(s));
@@ -1814,11 +2002,17 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
     if (net::apMode()) lv_obj_clear_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(nBody, LV_OBJ_FLAG_HIDDEN);
+    if (nBoxes) lv_obj_add_flag(nBoxes, LV_OBJ_FLAG_HIDDEN);
     return;
   }
   lv_obj_add_flag(nSetup, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_clear_flag(nBody, LV_OBJ_FLAG_HIDDEN);
+  if (nBoxes) show(nBoxes, boxesHome(s));
+  show(nBody, !boxesHome(s));
+  if (boxesHome(s)) {
+    if (page == P_NOW) updateBoxes(l, s, ok, low);
+    return;
+  }
   lv_label_set_text(nAcLbl, acInName(l, s));
 
   // gauges: battery and tanks on the left, solar / AC input / loads on the right
@@ -2226,7 +2420,7 @@ void update() {
   lv_obj_set_style_bg_color(statusDot, stat.color, 0);
   lv_obj_set_style_max_width(statusLbl, page == P_NOW ? 170 : 250, 0);
   lv_obj_align(lv_obj_get_parent(statusLbl), LV_ALIGN_TOP_MID, 0, page == P_NOW ? 258 : 282);
-  show(lv_obj_get_parent(statusLbl), !(page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
+  show(lv_obj_get_parent(statusLbl), !((page == P_NOW && boxesHome(s)) || page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
 
   // edge ring
   const bool haveSoc = ok && !std::isnan(l.soc);
