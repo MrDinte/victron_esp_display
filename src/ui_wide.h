@@ -14,6 +14,8 @@ void buildControls(lv_obj_t* page);
 void updateControls(const Live& l, const Settings& s);
 // Sensors: a round gauge per temperature sensor (Bluetooth ones like Ruuvi too)
 void buildSensors(lv_obj_t* page);
+/** Tanks or Sensors: the switch at the top of both pages. */
+void showTanks(bool tanks);
 void updateSensors(const Live& l, const Settings& s);
 // Batteries: each battery with its own BMS (WattCycle): how full, how evenly the parallel
 // packs share the work, cell voltages and the BMS readings. Scrolls down, a section per pack.
