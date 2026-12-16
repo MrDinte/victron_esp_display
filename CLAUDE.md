@@ -285,6 +285,17 @@ between P_SENS and P_TANKS; the Sensors shortcut is lit on both. Owner: "make 2 
 wanted "brighter colours or a red theme and or neon": palettes 4 Red and 5 Neon (`PALETTES` = 6).
 0.7.0 on the 4": owner said "the 4in update didnt work for v7" (no details yet; published file checked and signed OK).
 
+## Home page "Boxes" (0.7.2)
+
+Owner (2026-12-17): "switch the whole thing so home page looks more like a cerbogx with the boxes"; design approved
+("that design is gold"). Setting `homeStyle` (NVS `home`, 0 Gauges default, 1 Boxes; `HOME_STYLE_NAMES`), switched by
+"Home: Gauges / Boxes" on Controls (all screens) and "Home page" on the phone page. 7"/4.3": `buildBoxes()` /
+`updateBoxes()` in ui.cpp (containers `nowGauges` / `nowBoxes`; flow dots on an lv_timer every 40 ms, only while the
+Now page was drawn in the last 3 s). Knob/4": `roundBoxes()` / `updateBoxes()` in ui_round.cpp (`nBoxes`; the Controls/
+Settings shortcuts stay; status line hidden on Now in boxes style). Sim: `SIM_HOME=1`.
+Bridge board (owner asked 2026-12-17): Amazon B0F6BPF2LF = DUBEUYEW ESP32-S3 DevKitC-1 N16R8 with external antenna:
+fits the bridge build as is (only BOOT/GPIO0 is used); the antenna must be fitted.
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".

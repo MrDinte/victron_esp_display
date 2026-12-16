@@ -1254,7 +1254,7 @@ void updateBatteries(const Live& l, const Settings& s) {
 // Controls: relays and switch outputs on the GX device, then this screen's settings
 // ============================================================================
 static lv_obj_t *cRow[MAX_SWITCHES], *cName[MAX_SWITCHES], *cSw[MAX_SWITCHES], *cHold[MAX_SWITCHES], *cNone, *cNote;
-static lv_obj_t *cBright, *cTheme, *cPal, *cDim, *cSleep;
+static lv_obj_t *cBright, *cTheme, *cPal, *cHome, *cDim, *cSleep;
 static char cPath[MAX_SWITCHES][72];
 static int cWant[MAX_SWITCHES];
 static uint32_t cAt[MAX_SWITCHES];  // when it was switched; 0 = not waiting for the GX device
@@ -1285,7 +1285,7 @@ static void holdEvent(lv_event_t* e) {
 
 static lv_obj_t* ctlPill(lv_obj_t* parent, lv_event_cb_t cb) {
   lv_obj_t* b = lv_btn_create(parent);
-  lv_obj_set_size(b, LV_PCT(100), 50);
+  lv_obj_set_size(b, LV_PCT(100), 46);
   lv_obj_set_style_bg_color(b, C_BG, 0);
   lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
   lv_obj_set_style_radius(b, 25, 0);
@@ -1344,7 +1344,7 @@ void buildControls(lv_obj_t* page) {
   // this screen
   lv_obj_t* side = tile(page, W - 32 - 316, 8, 316, BODY_H - 24);
   lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(side, 8, 0);
+  lv_obj_set_style_pad_row(side, 6, 0);
   label(side, &lv_font_montserrat_18, C_MUTED, "This screen");
 #ifndef GC_43  // the 4.3" backlight is only on or off
   lv_obj_t* br = plain(side);
@@ -1370,6 +1370,7 @@ void buildControls(lv_obj_t* page) {
 #endif
   cTheme = ctlPill(side, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
   cPal = ctlPill(side, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
+  cHome = ctlPill(side, [](lv_event_t*) { net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES)); });
   cDim = ctlPill(side, [](lv_event_t*) {
     const uint8_t cur = net::settings().dimAfterMin;
     int i = 0;
@@ -1414,6 +1415,7 @@ void updateControls(const Live& l, const Settings& s) {
   if (cBright) lv_label_set_text_fmt(cBright, "Brightness %d%%", s.brightness);
   lv_label_set_text_fmt(cTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
   lv_label_set_text_fmt(cPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
+  lv_label_set_text_fmt(cHome, "Home: %s", HOME_STYLE_NAMES[s.homeStyle % HOME_STYLES]);
   if (s.dimAfterMin) lv_label_set_text_fmt(cDim, "Dim after %u min", s.dimAfterMin);
   else lv_label_set_text(cDim, "Never dims");
   if (s.sleepAfterMin) lv_label_set_text_fmt(cSleep, "Sleep after %u min", s.sleepAfterMin);

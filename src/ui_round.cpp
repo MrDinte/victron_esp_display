@@ -48,7 +48,7 @@ static lv_obj_t *gLeft[G_N], *gRight[G_N];
 static float gPeak[G_N] = {0.4f, 1.0f, 0.6f};  // kW, the least each gauge goes up to
 // Controls: relays and switches, then screen shortcuts
 static lv_obj_t *qRow[MAX_SWITCHES], *qName[MAX_SWITCHES], *qSw[MAX_SWITCHES], *qHold[MAX_SWITCHES];
-static lv_obj_t *qNone, *qNote, *qBright, *qTheme, *qPal;
+static lv_obj_t *qNone, *qNote, *qBright, *qTheme, *qPal, *qHome;
 static char qPath[MAX_SWITCHES][72];
 static int qWant[MAX_SWITCHES];
 static uint32_t qAt[MAX_SWITCHES];  // when the screen asked the GX to switch it (0 = not waiting)
@@ -1007,6 +1007,7 @@ static void roundControls(lv_obj_t* t) {
   lv_obj_align(qBright, LV_ALIGN_CENTER, 0, 0);
   qTheme = ctlPill(list, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
   qPal = ctlPill(list, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
+  qHome = ctlPill(list, [](lv_event_t*) { net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES)); });
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { openWifiPicker(); }), LV_SYMBOL_WIFI "  Change Wi-Fi");
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { goPage(P_SET); }), LV_SYMBOL_SETTINGS "  All settings");
 }
@@ -1040,6 +1041,7 @@ static void updateControls(const Live& l, const Settings& s, bool ok) {
   lv_label_set_text_fmt(qBright, "Brightness %d%%", s.brightness);
   lv_label_set_text_fmt(qTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
   lv_label_set_text_fmt(qPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
+  lv_label_set_text_fmt(qHome, "Home: %s", HOME_STYLE_NAMES[s.homeStyle % HOME_STYLES]);
 }
 
 // ---- This screen: its own battery, brightness, dimming, Wi-Fi signal ----------------

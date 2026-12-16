@@ -2,7 +2,16 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
-## 0.7.1 (2026-12-17)
+## 0.7.2 (2026-12-16)
+
+**A second Home page style, "Boxes"**, like the GX device's Overview, on every screen: AC input, inverter/charger,
+solar, battery, AC loads and DC loads in boxes, with dots moving along the lines the way the power flows.
+Switch with **Home: Gauges / Boxes** on the Controls page (on the screen) or "Home page" on the phone page.
+The round gauges stay the default.
+
+![Boxes Home page on every screen](docs/images/changelog/0.7.2-boxes.png)
+
+## 0.7.1 (2026-12-16)
 
 **Temperatures / Tanks switch** at the top of the Sensors and Tanks pages, on every screen: one tap jumps between them.
 The Sensors shortcut stays lit on both.
