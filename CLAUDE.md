@@ -300,6 +300,18 @@ Settings shortcuts stay; status line hidden on Now in boxes style). Sim: `SIM_HO
 Bridge board (owner asked 2026-12-17): Amazon B0F6BPF2LF = DUBEUYEW ESP32-S3 DevKitC-1 N16R8 with external antenna:
 fits the bridge build as is (only BOOT/GPIO0 is used); the antenna must be fitted.
 
+## Solar charger's own page (0.7.3)
+
+Owner (2026-12-17): "can you get any information off the mppt like temp etc?" -> design approved ("Yes release").
+VE.Direct MPPTs send no temperature; `Dc/0/Temperature` (a few VE.Can models, battery sensor) is shown when present.
+`SolarCharger` gained battV/battA, tempC, error (`chargerError()` in words), mpp (MppOperationMode), load/loadA,
+today's maxW/maxPvV/minBattV/maxBattV, minutes in bulk/absorption/float (`History/Daily/0/TimeIn*`, assumed minutes,
+not confirmed), totalKWh (`Yield/User`), trackers + `Pv/<n>/V|P`, `pvInverter` (no page). 18 more TOPICS; store 640.
+7"/4.3": tap a row on Solar (chevron) -> `buildCharger()` in ui_pages.cpp, a cover over the Solar tile (`chargerClose()`
+when leaving the page). Knob/4": Solar page tap -> 14 days -> tap a charger row -> `buildCharger()` in ui_round.cpp
+(Back returns to the 14 days; knob turn closes). Sim: `SIM_CHARGER=<n>`, `SIM_MPPTERR=<n>`, `SIM_TRACKERS=1`.
+Not confirmed on hardware.
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".

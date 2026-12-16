@@ -37,7 +37,8 @@ What's new in each version: [CHANGELOG.md](CHANGELOG.md).
   [battery bridge](#bluetooth-batteries-the-battery-bridge)): how full each one is, whether parallel batteries
   share the work evenly, and per battery the cell voltages, balancing, temperatures, cycles, health and BMS warnings
 - **Solar**: now, today and yesterday, each solar charger (state, panel voltage, power, today's yield), and the
-  last 14 days split by charger (on the knob and the 4": tap the Solar page)
+  last 14 days split by charger (on the knob and the 4": tap the Solar page), and a page per charger: panels, battery,
+  today's best, charge stages, load output, total made and faults
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks**: fresh/grey/black water, fuel, LPG
 - **Sensors**: a round gauge per temperature sensor (Bluetooth ones such as Ruuvi too), with humidity and air pressure

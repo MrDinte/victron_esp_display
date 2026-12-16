@@ -23,7 +23,23 @@ struct SolarCharger {
   float todayKWh = NAN;    // yield today
   int state = -1;          // charger state (0 off, 3 bulk, 4 absorption, 5 float...)
   float days[SOLAR_DAYS] = {NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN};  // kWh a day, [0] today
+  bool pvInverter = false;           // a PV inverter: none of the below
+  // the charger's own page (solar chargers only; NAN / -1 = not sent)
+  float battV = NAN, battA = NAN;   // what it puts into the battery
+  float tempC = NAN;                // Dc/0/Temperature: only a few (VE.Can) models send one
+  int error = -1;                   // ErrorCode, 0 = no problem (chargerError() in words)
+  int mpp = -1;                     // MppOperationMode: 0 off, 1 voltage/current limited, 2 tracking
+  int load = -1;                    // load output 0 off / 1 on (-1 = the model has none)
+  float loadA = NAN;
+  float maxW = NAN, maxPvV = NAN, minBattV = NAN, maxBattV = NAN;  // today
+  float minBulk = NAN, minAbs = NAN, minFloat = NAN;              // minutes in each stage today
+  float totalKWh = NAN;             // made since it was new (or last reset)
+  int trackers = 0;                 // panel inputs, when more than one
+  float trkV[4] = {NAN, NAN, NAN, NAN}, trkW[4] = {NAN, NAN, NAN, NAN};
 };
+
+/** A solar charger's error code in words ("" for none). */
+const char* chargerError(int code);
 
 struct Tank {
   char name[24] = "";

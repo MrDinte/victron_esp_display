@@ -2,6 +2,19 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.3 (2026-12-16)
+
+**Each solar charger has its own page**, on every screen: panel power, voltage and current (each input on chargers
+with several), what goes into the battery, today's yield, best power and highest panel voltage, the battery's lowest
+and highest voltage today, time in bulk / absorption / float as a bar, the load output, the total made since new, and
+any fault in plain words ("Panel voltage too high"). A battery temperature shows too on the few chargers that send one.
+- 7" and 4.3": tap a charger's row on the Solar page.
+- Knob and 4": tap the Solar page, then a charger under the 14-day chart.
+
+![A charger's page on the 7"](docs/images/changelog/0.7.3-charger-7.png)
+
+![A charger's page on the knob, 4" and 4.3"](docs/images/changelog/0.7.3-charger-small.png)
+
 ## 0.7.2 (2026-12-16)
 
 **A second Home page style, "Boxes"**, like the GX device's Overview, on the 7", 4.3" and 4" (the knob keeps its round gauges): AC input, inverter/charger,

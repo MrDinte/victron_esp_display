@@ -22,6 +22,12 @@ void updateSensors(const Live& l, const Settings& s);
 void buildBatteries(lv_obj_t* page);
 void updateBatteries(const Live& l, const Settings& s);
 
+/** Close a solar charger's own page (it covers the Solar page while open). */
+void chargerClose();
+#ifdef GC_SIM
+void simCharger(int n);
+#endif
+
 // Change Wi-Fi on the screen: a list of networks, a keyboard for the password, then joining.
 // It covers the whole screen; build it last so it sits on top.
 void wifiBuild(lv_obj_t* scr);
