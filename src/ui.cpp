@@ -1043,6 +1043,7 @@ void update() {
   forceFull = false;
   if (full) lastPage = page, lastData = data::version(), lastFull = millis();
   wifiUpdate();
+  if (page != P_SOLAR) chargerClose();  // a charger's page only stays open over Solar
   switch (page) {
     case P_CTRL: updateControls(l, s); break;
     case P_SENS: updateSensors(l, s); break;

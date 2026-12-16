@@ -11,6 +11,34 @@
 #endif
 
 // ---- words for Victron's numbers ---------------------------------------------------
+const char* chargerError(int code) {
+  switch (code) {
+    case -1: case 0: return "";
+    case 1: return "Battery too hot";
+    case 2: return "Battery voltage too high";
+    case 3: case 4: return "Battery temperature sensor wired wrong";
+    case 5: return "Battery temperature sensor lost";
+    case 6: case 7: return "Battery voltage sense wired wrong";
+    case 8: return "Battery voltage sense lost";
+    case 11: return "Battery voltage ripple too high";
+    case 14: return "Battery too cold to charge";
+    case 17: return "Charger too hot";
+    case 18: return "Charger over current";
+    case 19: return "Charger current reversed";
+    case 20: return "Bulk time limit reached";
+    case 21: return "Current sensor fault";
+    case 26: return "Terminals too hot";
+    case 28: return "Power stage fault";
+    case 33: return "Panel voltage too high";
+    case 34: return "Panel current too high";
+    case 38: case 39: return "Panels shut off (battery voltage)";
+    case 65: case 66: case 68: return "Lost touch with the other chargers";
+    case 67: return "Lost touch with the BMS";
+    case 116: case 117: case 119: return "Settings or firmware fault";
+    default: return "Charger fault";
+  }
+}
+
 const char* stateName(int s) {
   switch (s) {
     case 0: return "Off";
@@ -91,6 +119,25 @@ const char* const TOPICS[] = {
     "solarcharger/+/Yield/Power",
     "solarcharger/+/State",
     "solarcharger/+/Pv/V",
+    // a charger's own page
+    "solarcharger/+/Dc/0/Voltage",
+    "solarcharger/+/Dc/0/Current",
+    "solarcharger/+/Dc/0/Temperature",
+    "solarcharger/+/ErrorCode",
+    "solarcharger/+/MppOperationMode",
+    "solarcharger/+/Load/State",
+    "solarcharger/+/Load/I",
+    "solarcharger/+/Yield/User",
+    "solarcharger/+/NrOfTrackers",
+    "solarcharger/+/Pv/+/V",
+    "solarcharger/+/Pv/+/P",
+    "solarcharger/+/History/Daily/0/MaxPower",
+    "solarcharger/+/History/Daily/0/MaxPvVoltage",
+    "solarcharger/+/History/Daily/0/MinBatteryVoltage",
+    "solarcharger/+/History/Daily/0/MaxBatteryVoltage",
+    "solarcharger/+/History/Daily/0/TimeInBulk",
+    "solarcharger/+/History/Daily/0/TimeInAbsorption",
+    "solarcharger/+/History/Daily/0/TimeInFloat",
     // each charger keeps its daily yield: 14 days for the Solar page (SOLAR_DAYS)
     "solarcharger/+/History/Daily/0/Yield",
     "solarcharger/+/History/Daily/1/Yield",
@@ -427,6 +474,7 @@ void Store::compose(Live& o) const {
       if (!std::isnan(y)) yday += y, haveYday = true;
       if (o.nMppt >= MAX_MPPT) continue;
       SolarCharger& c = o.mppt[o.nMppt++];
+      c = SolarCharger();
       const char* nm = strOf("solarcharger", ids[i], "CustomName");
       if (!nm[0]) nm = strOf("solarcharger", ids[i], "ProductName");
       if (nm[0]) snprintf(c.name, sizeof c.name, "%s", nm);
@@ -441,10 +489,40 @@ void Store::compose(Live& o) const {
       }
       const float st = numOf("solarcharger", ids[i], "State");
       c.state = std::isnan(st) ? -1 : (int)st;
+      // its own page
+      auto cnum = [&](const char* path) { return numOf("solarcharger", ids[i], path); };
+      auto ccode = [&](const char* path) { const float v = cnum(path); return std::isnan(v) ? -1 : (int)v; };
+      c.battV = cnum("Dc/0/Voltage");
+      c.battA = cnum("Dc/0/Current");
+      c.tempC = cnum("Dc/0/Temperature");
+      c.error = ccode("ErrorCode");
+      c.mpp = ccode("MppOperationMode");
+      if (c.mpp == 255) c.mpp = -1;  // "not available"
+      c.load = ccode("Load/State");
+      c.loadA = cnum("Load/I");
+      c.totalKWh = cnum("Yield/User");
+      c.maxW = cnum("History/Daily/0/MaxPower");
+      c.maxPvV = cnum("History/Daily/0/MaxPvVoltage");
+      c.minBattV = cnum("History/Daily/0/MinBatteryVoltage");
+      c.maxBattV = cnum("History/Daily/0/MaxBatteryVoltage");
+      c.minBulk = cnum("History/Daily/0/TimeInBulk");
+      c.minAbs = cnum("History/Daily/0/TimeInAbsorption");
+      c.minFloat = cnum("History/Daily/0/TimeInFloat");
+      const float nt = cnum("NrOfTrackers");
+      c.trackers = std::isnan(nt) || nt < 2 ? 0 : nt > 4 ? 4 : (int)nt;
+      for (int k = 0; k < c.trackers; k++) {
+        char path[16];
+        snprintf(path, sizeof path, "Pv/%d/V", k);
+        c.trkV[k] = cnum(path);
+        snprintf(path, sizeof path, "Pv/%d/P", k);
+        c.trkW[k] = cnum(path);
+      }
     }
     const int m = instances("pvinverter", ids, 8);
     for (int i = 0; i < m && o.nMppt < MAX_MPPT; i++) {
       SolarCharger& c = o.mppt[o.nMppt++];
+      c = SolarCharger();
+      c.pvInverter = true;
       const char* nm = strOf("pvinverter", ids[i], "CustomName");
       if (!nm[0]) nm = strOf("pvinverter", ids[i], "ProductName");
       if (nm[0]) snprintf(c.name, sizeof c.name, "%s", nm);
@@ -690,6 +768,13 @@ void demoFill(Live& out) {
   out.mppt[1].pvV = sun > 0.01f ? 19.6f : 0;
   out.mppt[1].todayKWh = out.solarToday * 0.3f;
   out.mppt[1].state = out.mppt[0].state;
+  for (int i = 0; i < 2; i++) {  // each charger's own page
+    SolarCharger& c = out.mppt[i];
+    c.battV = out.battV, c.battA = c.kw * 1000 / out.battV, c.error = 0, c.mpp = sun > 0.01f ? 2 : 0;
+    c.load = i == 1 ? 1 : -1, c.loadA = i == 1 ? 0.8f : NAN;
+    c.maxW = i ? 120 : 290, c.maxPvV = i ? 21.4f : 40.8f, c.minBattV = 12.7f, c.maxBattV = 13.6f;
+    c.minBulk = 170, c.minAbs = 20, c.minFloat = 0, c.totalKWh = i ? 210.4f : 980.2f;
+  }
   // 14 made-up days, sunny and cloudy
   static const float DAYS[SOLAR_DAYS] = {0, 1.87f, 2.6f, 0.9f, 2.2f, 2.9f, 2.4f, 1.1f, 0.6f, 2.0f, 2.7f, 2.8f, 1.6f, 2.3f};
   for (int d = 0; d < SOLAR_DAYS; d++) {

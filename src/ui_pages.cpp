@@ -332,7 +332,10 @@ void updateBattery(const Live& l, bool) {
 // ============================================================================
 static constexpr int MP_ROWS = MAX_MPPT;
 static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sNone, *sHead;
-static lv_obj_t *sRow[MP_ROWS], *sKey[MP_ROWS], *sName[MP_ROWS], *sState[MP_ROWS], *sPv[MP_ROWS], *sPow[MP_ROWS], *sDay[MP_ROWS];
+static lv_obj_t *sRow[MP_ROWS], *sKey[MP_ROWS], *sName[MP_ROWS], *sState[MP_ROWS], *sPv[MP_ROWS], *sPow[MP_ROWS], *sDay[MP_ROWS], *sMore[MP_ROWS];
+static void chargerOpen(int i);
+static void buildCharger(lv_obj_t* page);
+static void updateCharger(const Live& l);
 // the chart: a column a day, a block per charger
 static lv_obj_t *sChart, *sChartTitle, *sChartTotal, *sSeg[SOLAR_DAYS][MP_ROWS], *sVal[SOLAR_DAYS], *sDayName[SOLAR_DAYS];
 static int sLayout = -1;
@@ -378,7 +381,7 @@ void buildSolar(lv_obj_t* page) {
   lv_obj_set_pos(sHead, 32, 138);
   lv_obj_set_size(sHead, W - 64, 28);
   static const char* H[] = {"Charger", "State", "Panels", "Power", "Today"};
-  static const int X[] = {0, 380, 560, 700, 840};
+  static const int X[] = {0, 380, 560, 700, 820};
   for (int i = 0; i < 5; i++) lv_obj_set_pos(label(sHead, &lv_font_montserrat_16, C_MUTED, H[i]), X[i] + (i == 0 ? 26 : 0), 4);
   for (int r = 0; r < MP_ROWS; r++) {
     sRow[r] = plain(page);
@@ -403,7 +406,15 @@ void buildSolar(lv_obj_t* page) {
     sState[r] = cell(X[1], 170, &lv_font_montserrat_20, C_MUTED);
     sPv[r] = cell(X[2], 130, &lv_font_montserrat_20, C_MUTED);
     sPow[r] = cell(X[3], 130, &lv_font_montserrat_22, C_SOLAR);
-    sDay[r] = cell(X[4], 120, &lv_font_montserrat_22, C_INK);
+    sDay[r] = cell(X[4], 110, &lv_font_montserrat_22, C_INK);
+    // tap a charger for its own page
+    sMore[r] = label(sRow[r], &lv_font_montserrat_18, C_MUTED, LV_SYMBOL_RIGHT);
+    lv_obj_align(sMore[r], LV_ALIGN_RIGHT_MID, -4, 0);
+    lv_obj_add_flag(sRow[r], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(sRow[r], C_TILE, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(sRow[r], LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(sRow[r], [](lv_event_t* e) { chargerOpen((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED,
+                        (void*)(intptr_t)r);
   }
   sNone = label(page, &lv_font_montserrat_20, C_MUTED, "No solar chargers found on the GX device.");
   lv_obj_set_pos(sNone, 32, 190);
@@ -427,6 +438,7 @@ void buildSolar(lv_obj_t* page) {
     sDayName[d] = label(sChart, &lv_font_montserrat_16, C_MUTED, "");
     lv_obj_set_style_text_align(sDayName[d], LV_TEXT_ALIGN_CENTER, 0);
   }
+  buildCharger(page);  // last: it covers the page while open
 }
 
 // chart geometry, in 7" pixels: set by layoutSolar() for the number of chargers
@@ -455,6 +467,7 @@ static void layoutSolar(int n) {
 }
 
 void updateSolar(const Live& l, bool) {
+  updateCharger(l);
   const bool ok = fresh(l);
   char v[16];
   const char* u;
@@ -481,6 +494,8 @@ void updateSolar(const Live& l, bool) {
     lv_label_set_text(sPow[r], std::isnan(c.kw) ? "-" : b);
     if (!std::isnan(c.todayKWh)) lv_label_set_text_fmt(sDay[r], "%.2f kWh", c.todayKWh);
     else lv_label_set_text(sDay[r], "-");
+    c.pvInverter ? lv_obj_add_flag(sMore[r], LV_OBJ_FLAG_HIDDEN) : lv_obj_clear_flag(sMore[r], LV_OBJ_FLAG_HIDDEN);
+    c.pvInverter ? lv_obj_clear_flag(sRow[r], LV_OBJ_FLAG_CLICKABLE) : lv_obj_add_flag(sRow[r], LV_OBJ_FLAG_CLICKABLE);
   }
   if (ok && n == 0) lv_obj_clear_flag(sNone, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(sNone, LV_OBJ_FLAG_HIDDEN);
@@ -527,6 +542,209 @@ void updateSolar(const Live& l, bool) {
     lv_obj_set_pos(sVal[d], x, y - SC_VAL);
   }
 }
+
+// ---- a charger's own page (owner, 2026-12-17: "can you get any information off the mppt like temp etc?") ----
+// It covers the Solar page while open; Back, or leaving the page, closes it.
+static lv_obj_t *cdPage, *cdName, *cdState;
+static lv_obj_t *cdPv, *cdPvU, *cdPvLine, *cdBat, *cdBatLine, *cdDay, *cdDayLine;
+static lv_obj_t *cdStageKey, *cdStage[3], *cdLoad, *cdTotal, *cdStatus;
+static int cdOpen = -1;
+
+static void chargerOpen(int i) {
+  cdOpen = i;
+  if (!cdPage) return;
+  i >= 0 ? lv_obj_clear_flag(cdPage, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(cdPage, LV_OBJ_FLAG_HIDDEN);
+}
+
+void chargerClose() {
+  if (cdOpen >= 0) chargerOpen(-1);
+}
+
+/** A tile with a caption, a big value + unit and a line or two under it. */
+static lv_obj_t* cdTile(lv_obj_t* p, int x, int y, int w, int h, const char* caption, lv_color_t color, const char* unit,
+                        lv_obj_t** unitOut, lv_obj_t** lineOut) {
+  lv_obj_t* t = tile(p, x, y, w, h);
+  label(t, &lv_font_montserrat_18, C_MUTED, caption);
+  lv_obj_t* row = plain(t);
+  lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 6, 0);
+  lv_obj_set_pos(row, 0, 28);
+  lv_obj_t* v = label(row, &eh_num_56, color, DASH);
+  lv_obj_t* u = label(row, &lv_font_montserrat_20, C_MUTED, unit);
+  lv_obj_set_style_pad_bottom(u, 8, 0);
+  if (unitOut) *unitOut = u;
+  *lineOut = label(t, &lv_font_montserrat_18, C_INK, "");
+  lv_label_set_recolor(*lineOut, true);
+  lv_obj_set_width(*lineOut, w - 32);
+  lv_obj_align(*lineOut, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  return v;
+}
+
+/** A small tile: caption, and a value under it. */
+static lv_obj_t* cdSmall(lv_obj_t* p, int x, int y, int w, int h, const char* caption) {
+  lv_obj_t* t = tile(p, x, y, w, h);
+  label(t, &lv_font_montserrat_18, C_MUTED, caption);
+  lv_obj_t* v = label(t, &lv_font_montserrat_24, C_INK, DASH);
+  lv_obj_set_width(v, w - 32);
+  lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+  lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  return v;
+}
+
+static lv_color_t stageColor(int k) { return k == 0 ? C_SOLAR : k == 1 ? C_ACCENT : C_GOOD; }
+
+static void buildCharger(lv_obj_t* page) {
+  cdPage = plain(page);
+  lv_obj_set_size(cdPage, W, BODY_H);
+  lv_obj_set_style_bg_color(cdPage, C_BG, 0);
+  lv_obj_set_style_bg_opa(cdPage, LV_OPA_COVER, 0);
+  lv_obj_add_flag(cdPage, LV_OBJ_FLAG_CLICKABLE);  // taps stop here
+  // Back to the Solar page, the charger's name, its state
+  lv_obj_t* back = lv_btn_create(cdPage);
+  lv_obj_set_size(back, 140, 48);
+  lv_obj_set_pos(back, 32, 6);
+  lv_obj_set_style_radius(back, 24, 0);
+  lv_obj_set_style_bg_color(back, C_TILE, 0);
+  lv_obj_set_style_bg_color(back, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(back, 0, 0);
+  lv_obj_center(label(back, &lv_font_montserrat_20, C_INK, LV_SYMBOL_LEFT "  Solar"));
+  lv_obj_add_event_cb(back, [](lv_event_t*) { chargerOpen(-1); }, LV_EVENT_CLICKED, nullptr);
+  cdName = label(cdPage, &lv_font_montserrat_28, C_INK, "");
+  lv_obj_set_width(cdName, 440);
+  lv_label_set_long_mode(cdName, LV_LABEL_LONG_DOT);
+  lv_obj_set_pos(cdName, 192, 14);
+  cdState = label(cdPage, &lv_font_montserrat_20, C_MUTED, "");
+  lv_label_set_recolor(cdState, true);
+  lv_obj_align(cdState, LV_ALIGN_TOP_RIGHT, -32, 20);
+
+  const int tw = (W - 64 - 2 * 16) / 3, y1 = 70, h1 = 172;
+  cdPv = cdTile(cdPage, 32, y1, tw, h1, "Panels", C_SOLAR, "W", &cdPvU, &cdPvLine);
+  cdBat = cdTile(cdPage, 32 + tw + 16, y1, tw, h1, "Into the battery", C_BATT, "A", nullptr, &cdBatLine);
+  cdDay = cdTile(cdPage, 32 + 2 * (tw + 16), y1, tw, h1, "Made today", C_SOLAR, "kWh", nullptr, &cdDayLine);
+
+  // how long it spent in each charge stage today, as one bar
+  lv_obj_t* st = tile(cdPage, 32, y1 + h1 + 14, W - 64, 92);
+  label(st, &lv_font_montserrat_18, C_MUTED, "Charge stages today");
+  cdStageKey = label(st, &lv_font_montserrat_18, C_INK, "");
+  lv_label_set_recolor(cdStageKey, true);
+  lv_obj_align(cdStageKey, LV_ALIGN_TOP_RIGHT, 0, 0);
+  lv_obj_t* bar = plain(st);
+  lv_obj_set_size(bar, W - 64 - 32, 18);
+  lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_set_style_radius(bar, 9, 0);
+  lv_obj_set_style_clip_corner(bar, true, 0);
+  lv_obj_set_style_bg_color(bar, C_FAINT, 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  for (int k = 0; k < 3; k++) {
+    cdStage[k] = plain(bar);
+    lv_obj_set_size(cdStage[k], 0, LV_PCT(100));
+    lv_obj_set_style_bg_color(cdStage[k], stageColor(k), 0);
+    lv_obj_set_style_bg_opa(cdStage[k], LV_OPA_COVER, 0);
+  }
+
+  const int y3 = y1 + h1 + 14 + 92 + 14, h3 = BODY_H - 12 - y3;
+  cdLoad = cdSmall(cdPage, 32, y3, tw, h3, "Load output");
+  cdTotal = cdSmall(cdPage, 32 + tw + 16, y3, tw, h3, "Made since new");
+  cdStatus = cdSmall(cdPage, 32 + 2 * (tw + 16), y3, tw, h3, "Problems");
+  chargerOpen(-1);
+}
+
+/** Minutes as "3 h 06" or "45 min". */
+static void fmtMinutes(char* b, size_t n, float m) {
+  if (std::isnan(m)) snprintf(b, n, "-");
+  else if (m < 60) snprintf(b, n, "%d min", (int)m);
+  else snprintf(b, n, "%d h %02d", (int)m / 60, (int)m % 60);
+}
+
+static void updateCharger(const Live& l) {
+  if (cdOpen < 0) return;
+  const bool ok = fresh(l);
+  if (cdOpen >= l.nMppt || l.mppt[cdOpen].pvInverter) {
+    if (ok) chargerOpen(-1);
+    return;
+  }
+  const SolarCharger& c = l.mppt[cdOpen];
+  char b[96], v[16];
+  const char* u;
+  lv_label_set_text(cdName, c.name);
+  static const char* const MPP[] = {"off", "limited", "tracking the panels"};
+  if (c.state >= 0 && c.mpp >= 0 && c.mpp <= 2)
+    lv_label_set_text_fmt(cdState, "#%s %s#  -  %s", hx(C_SOLAR), stateName(c.state), MPP[c.mpp]);
+  else lv_label_set_text_fmt(cdState, "#%s %s#", hx(C_SOLAR), c.state >= 0 ? stateName(c.state) : "");
+
+  // panels: power, voltage, current (or each input on a charger with several)
+  fmtPower(v, sizeof v, &u, c.kw);
+  lv_label_set_text(cdPv, ok && !std::isnan(c.kw) ? v : DASH);
+  lv_label_set_text(cdPvU, u);
+  if (c.trackers > 1) {
+    b[0] = 0;
+    for (int k = 0; k < c.trackers && k < 2; k++)
+      snprintf(b + strlen(b), sizeof b - strlen(b), "%s%d:  %.1f V  %.0f W", k ? "\n" : "", k + 1, c.trkV[k], c.trkW[k]);
+    lv_label_set_text(cdPvLine, b);
+  } else if (!std::isnan(c.pvV) && c.pvV > 5 && !std::isnan(c.kw)) {
+    lv_label_set_text_fmt(cdPvLine, "%.1f V  -  %.1f A", c.pvV, c.kw * 1000 / c.pvV);
+  } else {
+    lv_label_set_text(cdPvLine, std::isnan(c.pvV) ? "" : (snprintf(b, sizeof b, "%.1f V", c.pvV), b));
+  }
+
+  // into the battery: amps, volts, the day's range and the battery temperature when it has a sensor
+  if (ok && !std::isnan(c.battA)) lv_label_set_text_fmt(cdBat, "%.1f", c.battA);
+  else lv_label_set_text(cdBat, DASH);
+  b[0] = 0;
+  if (!std::isnan(c.battV)) snprintf(b, sizeof b, "%.2f V now", c.battV);
+  if (!std::isnan(c.tempC)) {
+    char t[16];
+    fmtTemp(t, sizeof t, c.tempC, net::settings().celsius);
+    snprintf(b + strlen(b), sizeof b - strlen(b), "%sbattery %s", b[0] ? "  -  " : "", t);
+  }
+  if (!std::isnan(c.minBattV) && !std::isnan(c.maxBattV))
+    snprintf(b + strlen(b), sizeof b - strlen(b), "%sToday %.2f - %.2f V", b[0] ? "\n" : "", c.minBattV, c.maxBattV);
+  lv_label_set_text(cdBatLine, b);
+
+  // today: yield, the best power and the highest panel voltage
+  setKwh(cdDay, c.todayKWh);
+  b[0] = 0;
+  if (!std::isnan(c.maxW)) snprintf(b, sizeof b, "Best %.0f W", c.maxW);
+  if (!std::isnan(c.maxPvV)) snprintf(b + strlen(b), sizeof b - strlen(b), "%sPanels up to %.1f V", b[0] ? "\n" : "", c.maxPvV);
+  lv_label_set_text(cdDayLine, b);
+
+  // stages: bulk, absorption, float
+  const float m[3] = {c.minBulk, c.minAbs, c.minFloat};
+  float sum = 0;
+  for (float x : m) if (!std::isnan(x)) sum += x;
+  static const char* const NAME[] = {"Bulk", "Absorption", "Float"};
+  b[0] = 0;
+  for (int k = 0; k < 3; k++) {
+    char t[16];
+    fmtMinutes(t, sizeof t, m[k]);
+    snprintf(b + strlen(b), sizeof b - strlen(b), "%s#%s " LV_SYMBOL_STOP "# %s %s", k ? "     " : "", hx(stageColor(k)), NAME[k], t);
+    (lv_obj_set_width)(cdStage[k], 0);
+  }
+  lv_label_set_text(cdStageKey, sum > 0 ? b : "Not sent by this charger");
+  if (sum > 0) {
+    const lv_coord_t full = lv_obj_get_content_width(lv_obj_get_parent(cdStage[0]));  // real pixels
+    for (int k = 0; k < 3; k++) (lv_obj_set_width)(cdStage[k], std::isnan(m[k]) ? 0 : (lv_coord_t)lroundf(full * m[k] / sum));
+  }
+
+  // load output, made since new, problems
+  if (c.load < 0) lv_label_set_text(cdLoad, "None on this charger");
+  else if (c.load == 0) lv_label_set_text(cdLoad, "Off");
+  else if (!std::isnan(c.loadA)) lv_label_set_text_fmt(cdLoad, "On  -  %.1f A", c.loadA);
+  else lv_label_set_text(cdLoad, "On");
+  lv_obj_set_style_text_color(cdLoad, c.load == 1 ? C_GOOD : C_INK, 0);
+  if (std::isnan(c.totalKWh)) lv_label_set_text(cdTotal, DASH);
+  else lv_label_set_text_fmt(cdTotal, "%.0f kWh", c.totalKWh);
+  const char* err = chargerError(c.error);
+  lv_label_set_text(cdStatus, c.error < 0 ? DASH : err[0] ? err : "None");
+  lv_obj_set_style_text_color(cdStatus, err[0] ? C_BAD : C_GOOD, 0);
+}
+
+#ifdef GC_SIM  // SIM_CHARGER=<n>: charger n's own page open (1 = the first)
+void simCharger(int n) { chargerOpen(n - 1); }
+#endif
 
 // ============================================================================
 // AC: the AC input (shore / grid / generator), the inverter/charger, AC loads
@@ -1660,3 +1878,7 @@ void setRanges(int history) {
 }
 
 }  // namespace ui
+
+#ifdef GC_SIM
+void simCharger(int n) { ui::simCharger(n); }
+#endif

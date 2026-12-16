@@ -279,6 +279,38 @@ int main(int argc, char** argv) {
     S.host = "";
   }
   (void)td;
+  // each charger's own page: made-up readings to go with the scene (SIM_MPPTERR=<n> gives charger n a fault,
+  // SIM_TRACKERS=1 gives the first charger two panel inputs)
+  {
+    const bool shore = !strcmp(scene, "shore"), night = !strcmp(scene, "night");
+    for (int i = 0; i < L.nMppt && i < 2; i++) {
+      SolarCharger& c = L.mppt[i];
+      c.battV = L.battV + (i ? 0.04f : 0.02f);
+      c.battA = c.kw * 1000 / c.battV;
+      c.error = 0;
+      c.mpp = night ? 0 : shore ? 1 : 2;
+      c.load = i == 1 ? 1 : -1;
+      c.loadA = i == 1 ? 0.8f : NAN;
+      c.maxW = i ? 118 : 412;
+      c.maxPvV = i ? 22.8f : 41.2f;
+      c.minBattV = shore ? 13.12f : 12.61f;
+      c.maxBattV = shore ? 14.34f : night ? 13.71f : 13.58f;
+      c.minBulk = shore ? 148 : night ? 262 : 186 - 6 * i;
+      c.minAbs = shore ? 64 : night ? 75 : 0;
+      c.minFloat = shore ? 95 : night ? 41 : 0;
+      c.totalKWh = i ? 312.9f : 1284.6f;
+    }
+    if (getenv("SIM_TRACKERS") && L.nMppt > 0) {
+      SolarCharger& c = L.mppt[0];
+      c.trackers = 2;
+      c.trkV[0] = c.pvV, c.trkV[1] = c.pvV - 0.7f;
+      c.trkW[0] = c.kw * 540, c.trkW[1] = c.kw * 460;
+    }
+    if (getenv("SIM_MPPTERR")) {
+      const int k = atoi(getenv("SIM_MPPTERR")) - 1;
+      if (k >= 0 && k < L.nMppt) L.mppt[k].error = 33;
+    }
+  }
   // each charger's last 14 days (SIM_MPPT=<n> for 1..4 chargers)
   if (getenv("SIM_MPPT") && L.nMppt > 0) {
     static const char* const NAMES[] = {"Roof MPPT 100/30", "Portable panel 75/15", "Awning MPPT 75/10", "Rear MPPT 100/20"};
@@ -333,6 +365,10 @@ int main(int argc, char** argv) {
     if (getenv("SIM_PACK")) simOpenPack(atoi(getenv("SIM_PACK")));
     void simSolarDays();
     if (getenv("SIM_SOLARDAYS")) simSolarDays();  // solar's last 14 days open (knob, 4")
+#endif
+    void simCharger(int n);
+    if (getenv("SIM_CHARGER")) simCharger(atoi(getenv("SIM_CHARGER")));  // charger n's own page open
+#if defined(GC_KNOB18) || defined(GC_40)
 #else
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif
