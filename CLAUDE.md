@@ -277,6 +277,14 @@ the Solar page opens an overlay (`buildSolarDays()`, like a pack's page; Back/Ho
 each charger's 14-day total. Shown only when 2+ days are known (PV inverters have none). Sim: `SIM_MPPT=1..4`,
 `SIM_SOLARDAYS=1` (knob/4"). Not confirmed on hardware.
 
+## Tanks / Temperatures switch, Red and Neon themes (0.7.1)
+
+Owner (2026-12-17): "add button on sensor page to switch between water and temps": `tankTempSwitch()` in ui_pages.cpp
+(7"/4.3", top right, "Temperatures | Tanks") and ui_round.cpp (knob/4", in place of the title, "Temps | Tanks"); it jumps
+between P_SENS and P_TANKS; the Sensors shortcut is lit on both. Owner: "make 2 more themes" -> rejected Ocean/Outback,
+wanted "brighter colours or a red theme and or neon": palettes 4 Red and 5 Neon (`PALETTES` = 6).
+0.7.0 on the 4": owner said "the 4in update didnt work for v7" (no details yet; published file checked and signed OK).
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".

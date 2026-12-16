@@ -2,6 +2,17 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.1 (2026-12-17)
+
+**Temperatures / Tanks switch** at the top of the Sensors and Tanks pages, on every screen: one tap jumps between them.
+The Sensors shortcut stays lit on both.
+
+![Temperatures / Tanks switch](docs/images/changelog/0.7.1-tanks-temps.png)
+
+**Two new colour themes, Red and Neon**, each in dark and light. Tap Colours on the screen (or pick on the phone page).
+
+![Red and Neon themes](docs/images/changelog/0.7.1-themes.png)
+
 ## 0.7.0 (2026-12-16)
 
 **Shortcut buttons** on the 7", 4.3" and 4" screens: Home, Battery, Solar, Sensors and Settings, one tap away from any page.
