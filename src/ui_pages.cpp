@@ -637,6 +637,43 @@ void updateAc(const Live& l, bool) {
   else lv_label_set_text_fmt(aOutV, "%.0f V  %.1f Hz", l.acOutV, l.acOutHz);
 }
 
+/** "Temperatures | Tanks" at the top right of both pages (owner, 2026-12-17: "add button on sensor page to switch
+ *  between water and temps"): a tap jumps to the other page. */
+static void tankTempSwitch(lv_obj_t* page, bool tanks) {
+  static const char* MAP[] = {"Temperatures", "Tanks", ""};
+  lv_obj_t* m = lv_btnmatrix_create(page);
+  lv_btnmatrix_set_map(m, MAP);
+  lv_btnmatrix_set_btn_ctrl_all(m, LV_BTNMATRIX_CTRL_CHECKABLE);
+  lv_btnmatrix_set_one_checked(m, true);
+  lv_btnmatrix_set_btn_ctrl(m, tanks ? 1 : 0, LV_BTNMATRIX_CTRL_CHECKED);
+  lv_obj_set_size(m, 330, 52);
+  lv_obj_align(m, LV_ALIGN_TOP_RIGHT, -28, 4);
+  lv_obj_set_style_bg_color(m, C_TILE, 0);
+  lv_obj_set_style_border_width(m, 0, 0);
+  lv_obj_set_style_radius(m, 26, 0);
+  lv_obj_set_style_pad_all(m, 4, 0);
+  lv_obj_set_style_pad_gap(m, 4, 0);
+  lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(m, 0, LV_PART_ITEMS);
+  lv_obj_set_style_radius(m, 22, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(m, C_MUTED, LV_PART_ITEMS);
+  lv_obj_set_style_text_font(m, &lv_font_montserrat_18, LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(m, LV_OPA_COVER, ITEMS_CHECKED);
+  lv_obj_set_style_bg_color(m, C_INK, ITEMS_CHECKED);
+  lv_obj_set_style_text_color(m, C_BG, ITEMS_CHECKED);
+  lv_obj_add_event_cb(
+      m,
+      [](lv_event_t* e) {
+        lv_obj_t* o = lv_event_get_target(e);
+        const uint16_t i = lv_btnmatrix_get_selected_btn(o);
+        if (i == LV_BTNMATRIX_BTN_NONE) return;
+        const bool wantTanks = i == 1;
+        lv_btnmatrix_set_btn_ctrl(o, (bool)(intptr_t)lv_event_get_user_data(e) ? 1 : 0, LV_BTNMATRIX_CTRL_CHECKED);  // stays as it was
+        showTanks(wantTanks);
+      },
+      LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)tanks);
+}
+
 // ============================================================================
 // Tanks & temperatures
 // ============================================================================
@@ -647,6 +684,7 @@ static int tkPlaced = -1;  // how many tanks the bars are centred for
 
 void buildTanks(lv_obj_t* page) {
   pageTitle(page, "Tanks");
+  tankTempSwitch(page, true);
   tkPlaced = -1;
   const int cw = (W - 64) / MAX_TANKS;
   for (int i = 0; i < MAX_TANKS; i++) {
@@ -735,6 +773,7 @@ static int eLayout = -1;
 
 void buildSensors(lv_obj_t* page) {
   pageTitle(page, "Sensors");
+  tankTempSwitch(page, false);
   for (int i = 0; i < MAX_TEMPS; i++) {
     lv_obj_t* b = eBox[i] = plain(page);
     for (lv_obj_t** a : {&eTArc[i], &eHArc[i]}) {

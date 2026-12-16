@@ -676,6 +676,7 @@ void rebuild() {
 }
 
 void showPage(int page) { lv_obj_set_tile_id(tiles, page, 0, LV_ANIM_OFF); }
+void showTanks(bool tanks) { showPage(tanks ? P_TANKS : P_SENS); }
 void knob(int) {}  // no knob on the 7"
 
 // ---- update ----------------------------------------------------------------
@@ -795,7 +796,7 @@ void update() {
     else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
   }
   for (int i = 0; i < N_SHORT; i++) {
-    const bool on = page == SHORTCUTS[i].page;
+    const bool on = page == SHORTCUTS[i].page || (SHORTCUTS[i].page == P_SENS && page == P_TANKS);
     lv_obj_set_style_bg_color(sbBtn[i], on ? C_FAINT : C_TILE, 0);
     lv_obj_set_style_text_color(sbIcon[i], on ? C_ACCENT : C_MUTED, 0);
     lv_obj_set_style_text_color(sbName[i], on ? C_INK : C_MUTED, 0);
