@@ -327,33 +327,62 @@ void updateBattery(const Live& l, bool) {
 }
 
 // ============================================================================
-// Solar: today, yesterday, now, and each charger
+// Solar: now, today, yesterday, each charger, and the last 14 days stacked by charger
+// (owner, 2026-12-16: "can you get the solar history per controller on the screen?")
 // ============================================================================
 static constexpr int MP_ROWS = MAX_MPPT;
-static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sNone;
-static lv_obj_t *sRow[MP_ROWS], *sName[MP_ROWS], *sState[MP_ROWS], *sPv[MP_ROWS], *sPow[MP_ROWS], *sDay[MP_ROWS];
+static lv_obj_t *sNow, *sNowUnit, *sToday, *sYday, *sNone, *sHead;
+static lv_obj_t *sRow[MP_ROWS], *sKey[MP_ROWS], *sName[MP_ROWS], *sState[MP_ROWS], *sPv[MP_ROWS], *sPow[MP_ROWS], *sDay[MP_ROWS];
+// the chart: a column a day, a block per charger
+static lv_obj_t *sChart, *sChartTitle, *sChartTotal, *sSeg[SOLAR_DAYS][MP_ROWS], *sVal[SOLAR_DAYS], *sDayName[SOLAR_DAYS];
+static int sLayout = -1;
+
+/** Each charger's colour in the chart (and the key in its row): shades of the solar colour. */
+static lv_color_t chargerColor(int i) {
+  switch (i) {
+    case 0: return C_SOLAR;
+    case 1: return lv_color_mix(C_SOLAR, C_BG, 150);
+    case 2: return lv_color_mix(lv_color_white(), C_SOLAR, 120);
+    default: return lv_color_mix(C_SOLAR, C_BG, 90);
+  }
+}
+
+/** A short tile: caption on the left, value on the right. Returns the value label. */
+static lv_obj_t* lineTile(lv_obj_t* page, int x, int y, int w, const char* caption, lv_color_t color, const char* unit,
+                          lv_obj_t** unitOut = nullptr) {
+  lv_obj_t* t = tile(page, x, y, w, 76);
+  lv_obj_set_style_pad_ver(t, 0, 0);
+  lv_obj_align(label(t, &lv_font_montserrat_18, C_MUTED, caption), LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* row = plain(t);
+  lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 6, 0);
+  lv_obj_align(row, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_t* v = label(row, &eh_num_56, color, DASH);
+  lv_obj_t* u = label(row, &lv_font_montserrat_20, C_MUTED, unit);
+  lv_obj_set_style_pad_bottom(u, 8, 0);
+  if (unitOut) *unitOut = u;
+  return v;
+}
 
 void buildSolar(lv_obj_t* page) {
   pageTitle(page, "Solar");
   const int tw = (W - 64 - 2 * 16) / 3;
-  sNow = statTile(page, 32, 56, tw, 120, "Now", &eh_num_56, C_SOLAR, "W", &sNowUnit);
-  sToday = statTile(page, 32 + tw + 16, 56, tw, 120, "Today", &eh_num_56, C_SOLAR, "kWh");
-  sYday = statTile(page, 32 + 2 * (tw + 16), 56, tw, 120, "Yesterday", &eh_num_56, C_INK, "kWh");
+  sNow = lineTile(page, 32, 52, tw, "Now", C_SOLAR, "W", &sNowUnit);
+  sToday = lineTile(page, 32 + tw + 16, 52, tw, "Today", C_SOLAR, "kWh");
+  sYday = lineTile(page, 32 + 2 * (tw + 16), 52, tw, "Yesterday", C_INK, "kWh");
 
   // table of chargers: name, state, panel voltage, power, today
-  lv_obj_t* head = plain(page);
-  lv_obj_set_pos(head, 32, 194);
-  lv_obj_set_size(head, W - 64, 30);
+  sHead = plain(page);
+  lv_obj_set_pos(sHead, 32, 138);
+  lv_obj_set_size(sHead, W - 64, 28);
   static const char* H[] = {"Charger", "State", "Panels", "Power", "Today"};
   static const int X[] = {0, 380, 560, 700, 840};
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t* h = label(head, &lv_font_montserrat_16, C_MUTED, H[i]);
-    lv_obj_set_pos(h, X[i], 4);
-  }
+  for (int i = 0; i < 5; i++) lv_obj_set_pos(label(sHead, &lv_font_montserrat_16, C_MUTED, H[i]), X[i] + (i == 0 ? 26 : 0), 4);
   for (int r = 0; r < MP_ROWS; r++) {
     sRow[r] = plain(page);
-    lv_obj_set_pos(sRow[r], 32, 226 + r * 54);
-    lv_obj_set_size(sRow[r], W - 64, 52);
+    lv_obj_set_size(sRow[r], W - 64, 42);
     lv_obj_set_style_border_side(sRow[r], LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(sRow[r], C_FAINT, 0);
     lv_obj_set_style_border_width(sRow[r], 1, 0);
@@ -364,14 +393,65 @@ void buildSolar(lv_obj_t* page) {
       lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
       return l;
     };
-    sName[r] = cell(X[0], 360, &lv_font_montserrat_22, C_INK);
+    sKey[r] = plain(sRow[r]);  // its colour in the chart
+    lv_obj_set_size(sKey[r], 14, 14);
+    lv_obj_set_style_radius(sKey[r], 3, 0);
+    lv_obj_set_style_bg_opa(sKey[r], LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(sKey[r], chargerColor(r), 0);
+    lv_obj_align(sKey[r], LV_ALIGN_LEFT_MID, 2, 0);
+    sName[r] = cell(X[0] + 26, 334, &lv_font_montserrat_22, C_INK);
     sState[r] = cell(X[1], 170, &lv_font_montserrat_20, C_MUTED);
     sPv[r] = cell(X[2], 130, &lv_font_montserrat_20, C_MUTED);
     sPow[r] = cell(X[3], 130, &lv_font_montserrat_22, C_SOLAR);
     sDay[r] = cell(X[4], 120, &lv_font_montserrat_22, C_INK);
   }
   sNone = label(page, &lv_font_montserrat_20, C_MUTED, "No solar chargers found on the GX device.");
-  lv_obj_set_pos(sNone, 32, 240);
+  lv_obj_set_pos(sNone, 32, 190);
+
+  // the last 14 days: placed under the rows in layoutSolar()
+  sChart = plain(page);
+  sChartTitle = label(sChart, &lv_font_montserrat_18, C_INK, "Last 14 days");
+  lv_obj_set_pos(sChartTitle, 0, 0);
+  sChartTotal = label(sChart, &lv_font_montserrat_16, C_MUTED, "");
+  lv_label_set_recolor(sChartTotal, true);
+  lv_obj_align(sChartTotal, LV_ALIGN_TOP_RIGHT, 0, 2);
+  for (int d = 0; d < SOLAR_DAYS; d++) {
+    for (int i = 0; i < MP_ROWS; i++) {
+      lv_obj_t* g = sSeg[d][i] = plain(sChart);
+      lv_obj_set_style_radius(g, 3, 0);
+      lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(g, chargerColor(i), 0);
+    }
+    sVal[d] = label(sChart, &lv_font_montserrat_14, C_MUTED, "");
+    lv_obj_set_style_text_align(sVal[d], LV_TEXT_ALIGN_CENTER, 0);
+    sDayName[d] = label(sChart, &lv_font_montserrat_16, C_MUTED, "");
+    lv_obj_set_style_text_align(sDayName[d], LV_TEXT_ALIGN_CENTER, 0);
+  }
+}
+
+// chart geometry, in 7" pixels: set by layoutSolar() for the number of chargers
+static int sChartH = 0;
+static constexpr int SC_TITLE = 30, SC_DAYS = 24, SC_VAL = 18;  // title line, day names, a value over its bar
+static constexpr int SC_PITCH = (1024 - 64) / SOLAR_DAYS;      // a day's column
+
+static void layoutSolar(int n) {
+  if (n == sLayout) return;
+  sLayout = n;
+  const int rowH = n <= 2 ? 44 : 36;
+  for (int r = 0; r < MP_ROWS; r++) {
+    lv_obj_set_pos(sRow[r], 32, 168 + r * rowH);
+    lv_obj_set_height(sRow[r], rowH - 2);
+  }
+  const int y = 168 + (n ? n : 1) * rowH + 14;
+  lv_obj_set_pos(sChart, 32, y);
+  sChartH = BODY_H - 12 - y;
+  lv_obj_set_size(sChart, W - 64, sChartH);
+  for (int d = 0; d < SOLAR_DAYS; d++) {
+    const int x = (SOLAR_DAYS - 1 - d) * SC_PITCH;  // today on the right
+    lv_obj_set_width(sVal[d], SC_PITCH);
+    lv_obj_set_width(sDayName[d], SC_PITCH);
+    lv_obj_set_pos(sDayName[d], x, sChartH - SC_DAYS + 4);
+  }
 }
 
 void updateSolar(const Live& l, bool) {
@@ -384,6 +464,7 @@ void updateSolar(const Live& l, bool) {
   setKwh(sToday, ok ? l.solarToday : NAN);
   setKwh(sYday, ok ? l.solarYesterday : NAN);
   const int n = ok ? l.nMppt : 0;
+  layoutSolar(n);
   for (int r = 0; r < MP_ROWS; r++) {
     if (r >= n) {
       lv_obj_add_flag(sRow[r], LV_OBJ_FLAG_HIDDEN);
@@ -403,6 +484,48 @@ void updateSolar(const Live& l, bool) {
   }
   if (ok && n == 0) lv_obj_clear_flag(sNone, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(sNone, LV_OBJ_FLAG_HIDDEN);
+
+  // the chart: only when a charger tells its history
+  float day[SOLAR_DAYS], peak = 0, total = 0;
+  int known = 0;
+  for (int d = 0; d < SOLAR_DAYS; d++) {
+    day[d] = NAN;
+    for (int i = 0; i < n; i++)
+      if (!std::isnan(l.mppt[i].days[d])) day[d] = (std::isnan(day[d]) ? 0 : day[d]) + l.mppt[i].days[d];
+    if (!std::isnan(day[d])) peak = fmaxf(peak, day[d]), total += day[d], known++;
+  }
+  if (known < 2) {
+    lv_obj_add_flag(sChart, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_clear_flag(sChart, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text_fmt(sChartTotal, "#%s %.1f kWh# in %d days  -  about #%s %.1f kWh# a day", hx(C_INK), total, known, hx(C_INK),
+                        total / known);
+  const int barTop = SC_TITLE + SC_VAL, barH = sChartH - barTop - SC_DAYS, barW = SC_PITCH - 22;
+  peak = fmaxf(peak, 0.1f);
+  for (int d = 0; d < SOLAR_DAYS; d++) {
+    const int x = (SOLAR_DAYS - 1 - d) * SC_PITCH;
+    char name[24];
+    dayLabel(name, sizeof name, d, 7);
+    lv_label_set_text(sDayName[d], name);
+    lv_obj_set_style_text_color(sDayName[d], d == 0 ? C_INK : C_MUTED, 0);
+    int y = barTop + barH;  // stack from the bottom up
+    for (int i = 0; i < MP_ROWS; i++) {
+      const float k = i < n ? l.mppt[i].days[d] : NAN;
+      const int h = std::isnan(k) ? 0 : (int)lroundf(k / peak * barH);
+      if (h < 2) {
+        lv_obj_add_flag(sSeg[d][i], LV_OBJ_FLAG_HIDDEN);
+        continue;
+      }
+      lv_obj_clear_flag(sSeg[d][i], LV_OBJ_FLAG_HIDDEN);
+      y -= h;
+      lv_obj_set_pos(sSeg[d][i], x + (SC_PITCH - barW) / 2, y);
+      lv_obj_set_size(sSeg[d][i], barW, h - 2);  // a thin gap between chargers
+    }
+    if (std::isnan(day[d])) lv_label_set_text(sVal[d], "");
+    else lv_label_set_text_fmt(sVal[d], day[d] < 10 ? "%.1f" : "%.0f", day[d]);
+    lv_obj_set_pos(sVal[d], x, y - SC_VAL);
+  }
 }
 
 // ============================================================================

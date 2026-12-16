@@ -278,6 +278,23 @@ int main(int argc, char** argv) {
     S.host = "";
   }
   (void)td;
+  // each charger's last 14 days (SIM_MPPT=<n> for 1..4 chargers)
+  if (getenv("SIM_MPPT") && L.nMppt > 0) {
+    static const char* const NAMES[] = {"Roof MPPT 100/30", "Portable panel 75/15", "Awning MPPT 75/10", "Rear MPPT 100/20"};
+    L.nMppt = atoi(getenv("SIM_MPPT"));
+    for (int i = 2; i < L.nMppt; i++) {
+      L.mppt[i] = L.mppt[1];
+      name(L.mppt[i].name, sizeof L.mppt[i].name, NAMES[i]);
+    }
+  }
+  {
+    static const float SUN[SOLAR_DAYS] = {0, 1.0f, 0.86f, 0.32f, 0.71f, 0.97f, 0.83f, 0.41f, 0.22f, 0.66f, 0.92f, 0.95f, 0.55f, 0.78f};
+    static const float SIZE[] = {2.1f, 0.62f, 0.38f, 1.2f};
+    for (int i = 0; i < L.nMppt; i++)
+      for (int d = 0; d < SOLAR_DAYS; d++) L.mppt[i].days[d] = d == 0 ? L.mppt[i].todayKWh : SIZE[i] * SUN[d];
+    if (L.nMppt > 0) L.solarYesterday = 0;
+    for (int i = 0; i < L.nMppt; i++) L.solarYesterday += L.mppt[i].days[1];
+  }
   if (L.ok && strcmp(scene, "bare") && !getenv("SIM_NOPACKS")) demoPacks(L);
   L.house = L.acLoad + (std::isnan(L.dcLoad) ? 0 : L.dcLoad);
 
@@ -312,6 +329,8 @@ int main(int argc, char** argv) {
     }
     void simOpenPack(int n);
     if (getenv("SIM_PACK")) simOpenPack(atoi(getenv("SIM_PACK")));
+    void simSolarDays();
+    if (getenv("SIM_SOLARDAYS")) simSolarDays();  // solar's last 14 days open (knob, 4")
 #else
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "tanks", "sensors", "today", "history", "info"};
 #endif

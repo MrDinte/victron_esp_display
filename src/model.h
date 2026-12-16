@@ -13,6 +13,7 @@ static constexpr int MAX_TEMPS = 4;
 static constexpr int MAX_SWITCHES = 6;
 static constexpr int MAX_PACKS = 4;
 static constexpr int MAX_CELLS = 8;
+static constexpr int SOLAR_DAYS = 14;  // each charger's daily yield kept for the Solar page's chart
 
 /** A solar charger (MPPT) or a PV inverter. */
 struct SolarCharger {
@@ -21,6 +22,7 @@ struct SolarCharger {
   float pvV = NAN;         // panel voltage
   float todayKWh = NAN;    // yield today
   int state = -1;          // charger state (0 off, 3 bulk, 4 absorption, 5 float...)
+  float days[SOLAR_DAYS] = {NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN};  // kWh a day, [0] today
 };
 
 struct Tank {
