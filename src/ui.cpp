@@ -27,7 +27,21 @@ static constexpr int SWIPE_PAGES = P_INFO;  // swiping stops at History; Setting
 
 // ---- widgets ---------------------------------------------------------------
 static lv_obj_t *clockLbl, *dateLbl, *chipSolar, *chipAside;
-static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *homeIcon, *ctlIcon, *setBtn, *setIcon, *updDot;
+static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *setBtn, *updDot;
+
+// Shortcut bar along the bottom (owner, 2026-12-16: "a bar at bottom that has Home / Battery / Solar /
+// Sensors / Settings"). Controls is a swipe right from Home.
+struct Shortcut {
+  const char* icon;
+  const char* name;
+  int page;
+};
+static const Shortcut SHORTCUTS[] = {
+    {ICON_HOME, "Home", P_NOW}, {ICON_BATT, "Battery", P_BATT}, {ICON_SUN, "Solar", P_SOLAR},
+    {ICON_THERMO, "Sensors", P_SENS}, {ICON_COG, "Settings", P_INFO}};
+static constexpr int N_SHORT = 5, SB_W = 84, SB_H = 56, SB_GAP = 6;
+static constexpr int SB_ALL = N_SHORT * SB_W + (N_SHORT - 1) * SB_GAP;  // 444 px, at the right
+static lv_obj_t *sbBtn[N_SHORT], *sbIcon[N_SHORT], *sbName[N_SHORT];
 static lv_obj_t* dots[PAGES];
 static lv_obj_t* tiles;
 
@@ -107,42 +121,41 @@ static void buildBars(lv_obj_t* scr) {
   lv_obj_set_style_bg_opa(statusDot, LV_OPA_COVER, 0);
   statusLbl = label(statusPill, &lv_font_montserrat_20, C_MUTED, "Starting...");
   lv_label_set_long_mode(statusLbl, LV_LABEL_LONG_DOT);
-  lv_obj_set_style_max_width(statusLbl, 470, 0);  // stops short of the page dots
+  lv_obj_set_style_max_width(statusLbl, 290, 0);  // stops short of the page dots
 
   // page dots: tap one to jump to that page (they fit in 194 px between the status pill and the buttons).
   // Settings & info has none: it's only reached with the cog (owner, 2026-12-15: "hide settings page from
   // the swipes just accessible from the settings cog").
-  constexpr int DOT_STEP = 180 / (SWIPE_PAGES - 1);
+  constexpr int DOT_STEP = 14;
   for (int i = 0; i < SWIPE_PAGES; i++) {
     dots[i] = lv_obj_create(bot);
     lv_obj_remove_style_all(dots[i]);
-    lv_obj_set_size(dots[i], 14, 5);
+    lv_obj_set_size(dots[i], 10, 5);
     lv_obj_set_style_radius(dots[i], 3, 0);
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
-    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + 3 * 64 + 2 * 12 + 24) - (SWIPE_PAGES - 1 - i) * DOT_STEP, -4);
+    lv_obj_align(dots[i], LV_ALIGN_RIGHT_MID, -(24 + SB_ALL + 20) - (SWIPE_PAGES - 1 - i) * DOT_STEP, -4);
     lv_obj_add_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(dots[i], 14);
     lv_obj_add_event_cb(dots[i], goPage, LV_EVENT_CLICKED, (void*)(intptr_t)i);
   }
 
-  // Controls, Home and Settings buttons, on every page
-  auto navBtn = [&](lv_obj_t** icon, const char* sym, int page, int x) {
-    lv_obj_t* b = lv_btn_create(bot);
-    lv_obj_set_size(b, 64, 46);
+  // the shortcut bar: icon over name, the current page's lit up
+  for (int i = 0; i < N_SHORT; i++) {
+    lv_obj_t* b = sbBtn[i] = lv_btn_create(bot);
+    lv_obj_set_size(b, SB_W, SB_H);
     lv_obj_set_style_bg_color(b, C_TILE, 0);
     lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
-    lv_obj_set_style_radius(b, 23, 0);
+    lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_ext_click_area(b, 8);
-    lv_obj_align(b, LV_ALIGN_RIGHT_MID, x, -4);
-    *icon = label(b, &lv_font_montserrat_22, C_MUTED, sym);
-    lv_obj_center(*icon);
-    lv_obj_add_event_cb(b, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)page);
-    return b;
-  };
-  setBtn = navBtn(&setIcon, LV_SYMBOL_SETTINGS, P_INFO, -24);
-  navBtn(&homeIcon, LV_SYMBOL_HOME, P_NOW, -24 - 64 - 12);
-  navBtn(&ctlIcon, LV_SYMBOL_POWER, P_CTRL, -24 - 2 * (64 + 12));
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -24 - (N_SHORT - 1 - i) * (SB_W + SB_GAP), -2);
+    sbIcon[i] = label(b, &eh_icons_28, C_MUTED, SHORTCUTS[i].icon);
+    lv_obj_align(sbIcon[i], LV_ALIGN_TOP_MID, 0, 5);
+    sbName[i] = label(b, &lv_font_montserrat_14, C_MUTED, SHORTCUTS[i].name);
+    lv_obj_align(sbName[i], LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_add_event_cb(b, goPage, LV_EVENT_CLICKED, (void*)(intptr_t)SHORTCUTS[i].page);
+  }
+  setBtn = sbBtn[N_SHORT - 1];
 
   // red dot on the Settings button while a newer firmware version is available
   lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -160,7 +173,7 @@ static void buildBars(lv_obj_t* scr) {
 
   // only shown while the screen isn't on Wi-Fi yet: how to reach the setup page
   hintLbl = label(bot, &lv_font_montserrat_18, C_MUTED);
-  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
+  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - SB_ALL - 18, -4);
 }
 
 // ---- Now: like Venus OS's Brief page -------------------------------------------
@@ -776,20 +789,23 @@ void update() {
   // where to change settings
   const bool online = net::connected();
   lv_label_set_text(hintLbl, online ? "" : net::address().c_str());
-  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - 3 * 64 - 2 * 12 - 18, -4);
+  lv_obj_align(hintLbl, LV_ALIGN_RIGHT_MID, -24 - SB_ALL - 18, -4);
   for (int i = 0; i < SWIPE_PAGES; i++) {
     if (online || s.demo) lv_obj_clear_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(dots[i], LV_OBJ_FLAG_HIDDEN);
   }
-  lv_obj_set_style_text_color(homeIcon, page == P_NOW ? C_INK : C_MUTED, 0);
-  lv_obj_set_style_text_color(ctlIcon, page == P_CTRL ? C_INK : C_MUTED, 0);
-  lv_obj_set_style_text_color(setIcon, page == P_INFO ? C_INK : C_MUTED, 0);
+  for (int i = 0; i < N_SHORT; i++) {
+    const bool on = page == SHORTCUTS[i].page;
+    lv_obj_set_style_bg_color(sbBtn[i], on ? C_FAINT : C_TILE, 0);
+    lv_obj_set_style_text_color(sbIcon[i], on ? C_ACCENT : C_MUTED, 0);
+    lv_obj_set_style_text_color(sbName[i], on ? C_INK : C_MUTED, 0);
+  }
   if (ota::showDot()) lv_obj_clear_flag(updDot, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(updDot, LV_OBJ_FLAG_HIDDEN);
 
   // status line
   {
-    const StatusNow st = statusNow(l, s, false);
+    const StatusNow st = statusNow(l, s, true);  // the short wording: the shortcut bar takes half the width
     setStatus(st.text, st.color);
   }
 

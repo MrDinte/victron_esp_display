@@ -1403,7 +1403,11 @@ void simWifiPicker(int view, int page, const char* picked, const char* typed) {
 // (owner, 2026-12-09: "i want a back to home button on every page").
 static lv_obj_t* homeBtn = nullptr;
 static void syncHome() {
+#ifdef GC_40
+  if (homeBtn) lv_obj_add_flag(homeBtn, LV_OBJ_FLAG_HIDDEN);  // the 4" has Home in its side shortcuts
+#else
   if (homeBtn) page == P_NOW ? lv_obj_add_flag(homeBtn, LV_OBJ_FLAG_HIDDEN) : lv_obj_clear_flag(homeBtn, LV_OBJ_FLAG_HIDDEN);
+#endif
 }
 
 static void onScroll(lv_event_t*) {
@@ -1412,24 +1416,65 @@ static void onScroll(lv_event_t*) {
 }
 
 #ifdef GC_40
-// The 4" has no knob: an arrow down each side turns the page (swiping works too).
-static void sideArrow(lv_obj_t* screen, bool next) {
-  lv_obj_t* b = lv_btn_create(screen);
-  const int w = (board::SCREEN_W - board::SCREEN_H) / 2;  // 80 real pixels each side
-  (lv_obj_set_size)(b, w, board::SCREEN_H);
-  (lv_obj_set_pos)(b, next ? board::SCREEN_W - w : 0, 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-  (lv_obj_set_style_shadow_width)(b, 0, 0);
-  (lv_obj_set_style_radius)(b, 0, 0);
-  lv_obj_set_style_bg_color(b, C_TILE, LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
-  lv_obj_t* l = lv_label_create(b);
-  lv_label_set_text(l, next ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
-  (lv_obj_set_style_text_font)(l, &(lv_font_montserrat_28), 0);
-  lv_obj_set_style_text_color(l, C_FAINT, 0);
-  lv_obj_center(l);
-  lv_obj_add_event_cb(
-      b, [](lv_event_t* e) { knob(lv_event_get_user_data(e) ? 1 : -1); }, LV_EVENT_CLICKED, (void*)(intptr_t)next);
+// The 4" has no knob: shortcut buttons down each side (owner, 2026-12-16: "shortcut buttons on the larger
+// screen ... Home / Battery / Solar / Sensors / Settings"); swiping turns the page. Real pixels throughout.
+struct SideShortcut {
+  const char* icon;
+  const char* name;
+  int page;
+};
+static const SideShortcut SIDE[] = {{ICON_HOME, "Home", P_NOW},       {ICON_BATT, "Battery", P_BATT},
+                                    {ICON_SUN, "Solar", P_SOLAR},     {ICON_THERMO, "Sensors", P_SENS},
+                                    {ICON_COG, "Settings", P_SET}};
+static constexpr int N_SIDE = 5;
+static lv_obj_t *sideBtn[N_SIDE], *sideIcon[N_SIDE], *sideName[N_SIDE], *sideUpd;
+
+static void sideShortcuts(lv_obj_t* screen) {
+  const int colW = (board::SCREEN_W - board::SCREEN_H) / 2;  // 80 each side
+  const int bw = colW - 8, bh = 96, gap = 8;
+  for (int i = 0; i < N_SIDE; i++) {
+    const bool right = i >= 3;  // Home, Battery, Solar on the left; Sensors, Settings on the right
+    const int k = right ? i - 3 : i, n = right ? 2 : 3;
+    const int top = (board::SCREEN_H - (n * bh + (n - 1) * gap)) / 2;
+    lv_obj_t* b = sideBtn[i] = lv_btn_create(screen);
+    (lv_obj_set_size)(b, bw, bh);
+    (lv_obj_set_pos)(b, right ? board::SCREEN_W - colW + 4 : 4, top + k * (bh + gap));
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+    lv_obj_set_style_bg_color(b, C_FAINT, LV_STATE_PRESSED);
+    (lv_obj_set_style_radius)(b, 14, 0);
+    (lv_obj_set_style_shadow_width)(b, 0, 0);
+    (lv_obj_set_style_pad_all)(b, 0, 0);
+    sideIcon[i] = lv_label_create(b);
+    lv_label_set_text(sideIcon[i], SIDE[i].icon);
+    (lv_obj_set_style_text_font)(sideIcon[i], &eh_icons_28, 0);
+    (lv_obj_align)(sideIcon[i], LV_ALIGN_CENTER, 0, -12);
+    sideName[i] = lv_label_create(b);
+    lv_label_set_text(sideName[i], SIDE[i].name);
+    (lv_obj_set_style_text_font)(sideName[i], &lv_font_montserrat_14, 0);
+    (lv_obj_align)(sideName[i], LV_ALIGN_CENTER, 0, 20);
+    lv_obj_add_event_cb(
+        b, [](lv_event_t* e) { goPage((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED,
+        (void*)(intptr_t)SIDE[i].page);
+  }
+  // red dot on Settings while a newer firmware version is available
+  sideUpd = lv_obj_create(sideBtn[N_SIDE - 1]);
+  lv_obj_remove_style_all(sideUpd);
+  (lv_obj_set_size)(sideUpd, 12, 12);
+  (lv_obj_set_style_radius)(sideUpd, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(sideUpd, lv_color_hex(0xff3b30), 0);
+  lv_obj_set_style_bg_opa(sideUpd, LV_OPA_COVER, 0);
+  (lv_obj_align)(sideUpd, LV_ALIGN_TOP_RIGHT, -6, 6);
+  lv_obj_clear_flag(sideUpd, LV_OBJ_FLAG_CLICKABLE);
+}
+
+static void syncSide() {
+  for (int i = 0; i < N_SIDE; i++) {
+    const bool on = SIDE[i].page == P_SET ? page >= P_SET : page == SIDE[i].page;
+    lv_obj_set_style_bg_color(sideBtn[i], on ? C_FAINT : C_TILE, 0);
+    lv_obj_set_style_text_color(sideIcon[i], on ? C_ACCENT : C_MUTED, 0);
+    lv_obj_set_style_text_color(sideName[i], on ? C_INK : C_MUTED, 0);
+  }
+  show(sideUpd, ota::showDot());
 }
 #endif
 
@@ -1439,9 +1484,8 @@ void create() {
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 #ifdef GC_40
-  // the round pages go in a square in the middle; the arrows take the sides
-  sideArrow(screen, false);
-  sideArrow(screen, true);
+  // the round pages go in a square in the middle; the shortcuts take the sides
+  sideShortcuts(screen);
   lv_obj_t* scr = lv_obj_create(screen);
   lv_obj_remove_style_all(scr);
   lv_obj_set_size(scr, S, S);
@@ -1954,6 +1998,9 @@ static void updateSettingsPage(const Live& l, const Settings& s) {
 }
 
 void update() {
+#ifdef GC_40
+  syncSide();
+#endif
   const Live l = liveGet();
   const Settings s = net::settings();
   const bool ok = fresh(l);
