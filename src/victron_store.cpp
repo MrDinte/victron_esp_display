@@ -91,8 +91,21 @@ const char* const TOPICS[] = {
     "solarcharger/+/Yield/Power",
     "solarcharger/+/State",
     "solarcharger/+/Pv/V",
+    // each charger keeps its daily yield: 14 days for the Solar page (SOLAR_DAYS)
     "solarcharger/+/History/Daily/0/Yield",
     "solarcharger/+/History/Daily/1/Yield",
+    "solarcharger/+/History/Daily/2/Yield",
+    "solarcharger/+/History/Daily/3/Yield",
+    "solarcharger/+/History/Daily/4/Yield",
+    "solarcharger/+/History/Daily/5/Yield",
+    "solarcharger/+/History/Daily/6/Yield",
+    "solarcharger/+/History/Daily/7/Yield",
+    "solarcharger/+/History/Daily/8/Yield",
+    "solarcharger/+/History/Daily/9/Yield",
+    "solarcharger/+/History/Daily/10/Yield",
+    "solarcharger/+/History/Daily/11/Yield",
+    "solarcharger/+/History/Daily/12/Yield",
+    "solarcharger/+/History/Daily/13/Yield",
     "solarcharger/+/ProductName",
     "solarcharger/+/CustomName",
     "pvinverter/+/Ac/Power",
@@ -421,6 +434,11 @@ void Store::compose(Live& o) const {
       c.kw = w / 1000;
       c.pvV = numOf("solarcharger", ids[i], "Pv/V");
       c.todayKWh = t;
+      for (int d = 0; d < SOLAR_DAYS; d++) {
+        char path[32];
+        snprintf(path, sizeof path, "History/Daily/%d/Yield", d);
+        c.days[d] = d == 0 ? t : d == 1 ? y : numOf("solarcharger", ids[i], path);
+      }
       const float st = numOf("solarcharger", ids[i], "State");
       c.state = std::isnan(st) ? -1 : (int)st;
     }
@@ -435,6 +453,7 @@ void Store::compose(Live& o) const {
       c.pvV = NAN;
       c.todayKWh = NAN;
       c.state = -1;
+      for (float& d : c.days) d = NAN;
     }
   }
   float dcPv = num("system/0/Dc/Pv/Power");
@@ -671,6 +690,12 @@ void demoFill(Live& out) {
   out.mppt[1].pvV = sun > 0.01f ? 19.6f : 0;
   out.mppt[1].todayKWh = out.solarToday * 0.3f;
   out.mppt[1].state = out.mppt[0].state;
+  // 14 made-up days, sunny and cloudy
+  static const float DAYS[SOLAR_DAYS] = {0, 1.87f, 2.6f, 0.9f, 2.2f, 2.9f, 2.4f, 1.1f, 0.6f, 2.0f, 2.7f, 2.8f, 1.6f, 2.3f};
+  for (int d = 0; d < SOLAR_DAYS; d++) {
+    const float day = d == 0 ? out.solarToday : DAYS[d];
+    out.mppt[0].days[d] = day * 0.7f, out.mppt[1].days[d] = day * 0.3f;
+  }
   out.acInV = shore ? 238.5f : NAN;
   out.acInHz = shore ? 50.0f : NAN;
   out.acInA = shore ? out.acIn * 1000 / 238.5f : NAN;

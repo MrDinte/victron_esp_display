@@ -23,8 +23,11 @@ Venus OS) over **MQTT**, in one of two ways:
 
 ![Round knob screen](docs/images/screen-knob18.png)
 
+What's new in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## What it shows
 
+- **Shortcut buttons** (7", 4.3" and 4"): Home, Battery, Solar, Sensors and Settings from any page
 - **Now**: battery charge and power, solar, AC input, AC loads and DC loads, with animated flows
   and round gauges like Venus OS
 - **Controls**: switch the GX device's relays (when their function is Manual) and switch outputs
@@ -33,7 +36,8 @@ Venus OS) over **MQTT**, in one of two ways:
 - **Batteries**: each battery with its own BMS (WattCycle Bluetooth batteries through the
   [battery bridge](#bluetooth-batteries-the-battery-bridge)): how full each one is, whether parallel batteries
   share the work evenly, and per battery the cell voltages, balancing, temperatures, cycles, health and BMS warnings
-- **Solar**: now, today and yesterday, and each solar charger (state, panel voltage, power, today's yield)
+- **Solar**: now, today and yesterday, each solar charger (state, panel voltage, power, today's yield), and the
+  last 14 days split by charger (on the knob and the 4": tap the Solar page)
 - **AC**: the AC input (voltage, current, frequency, input limit), the inverter/charger (state, switch, output) and loads
 - **Tanks**: fresh/grey/black water, fuel, LPG
 - **Sensors**: a round gauge per temperature sensor (Bluetooth ones such as Ruuvi too), with humidity and air pressure
