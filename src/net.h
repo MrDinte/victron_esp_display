@@ -50,7 +50,7 @@ struct Settings {
 
 static constexpr int PALETTES = 6;
 /** Palette names, index = Settings::palette. */
-inline const char* const PALETTE_NAMES[PALETTES] = {"Victron", "Sunset", "Forest", "Mono", "Ocean", "Outback"};
+inline const char* const PALETTE_NAMES[PALETTES] = {"Victron", "Sunset", "Forest", "Mono", "Red", "Neon"};
 /** Theme names, index = Settings::theme. */
 inline const char* const THEME_NAMES[3] = {"Dark", "Light", "Auto"};
 /** Names for the AC input, index = Settings::acName. */
