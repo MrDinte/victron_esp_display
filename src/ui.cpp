@@ -27,6 +27,7 @@ static constexpr int SWIPE_PAGES = P_INFO;  // swiping stops at History; Setting
 
 // ---- widgets ---------------------------------------------------------------
 static lv_obj_t *clockLbl, *dateLbl, *chipSolar, *chipAside;
+static lv_obj_t *layoutBtn, *layoutLbl;  // Home page only: switch between the gauges and the boxes
 static lv_obj_t *statusPill, *statusDot, *statusLbl, *hintLbl, *setBtn, *updDot;
 
 // Shortcut bar along the bottom (owner, 2026-12-16: "a bar at bottom that has Home / Battery / Solar /
@@ -98,6 +99,20 @@ static void buildBars(lv_obj_t* scr) {
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(row, 10, 0);
   lv_obj_align(row, LV_ALIGN_RIGHT_MID, -28, 0);
+  // Home page only: switch the whole Home page between the round gauges and the boxes
+  layoutBtn = lv_btn_create(row);
+  lv_obj_set_size(layoutBtn, LV_SIZE_CONTENT, 44);
+  lv_obj_set_style_pad_hor(layoutBtn, 18, 0);
+  lv_obj_set_style_radius(layoutBtn, 22, 0);
+  lv_obj_set_style_bg_color(layoutBtn, C_TILE, 0);
+  lv_obj_set_style_bg_color(layoutBtn, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(layoutBtn, 0, 0);
+  layoutLbl = label(layoutBtn, &lv_font_montserrat_20, C_ACCENT, "");
+  lv_obj_center(layoutLbl);
+  lv_obj_add_event_cb(layoutBtn, [](lv_event_t*) {
+    net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES));
+    update();
+  }, LV_EVENT_CLICKED, nullptr);
   chipSolar = chip(row);
   chipAside = chip(row);
 
@@ -1079,6 +1094,9 @@ void update() {
   }
 
   // ---- Now page
+  if (page == P_NOW) lv_obj_clear_flag(layoutBtn, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(layoutBtn, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text_fmt(layoutLbl, LV_SYMBOL_SHUFFLE "  %s", HOME_STYLE_NAMES[(s.homeStyle + 1) % HOME_STYLES]);
   updateSetup(s);
   if (s.homeStyle == 1) {
     lv_obj_add_flag(nowGauges, LV_OBJ_FLAG_HIDDEN);

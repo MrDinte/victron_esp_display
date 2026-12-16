@@ -612,9 +612,11 @@ static std::string page(const std::string& message, bool good) {
   if (!tzListed) h += "<option value='" + esc(s.tz) + "' selected>" + esc(s.tz) + "</option>";
   h += "</select><label for=palette>Colours</label><select id=palette name=palette>";
   for (int i = 0; i < PALETTES; i++) h += "<option value=" + std::to_string(i) + (s.palette == i ? " selected" : "") + ">" + PALETTE_NAMES[i] + "</option>";
+#ifndef GC_KNOB18  // the knob keeps the round gauges
   h += "</select><label for=home>Home page</label><select id=home name=home>";
   static const char* HOME_TEXT[HOME_STYLES] = {"Round gauges", "Boxes, like the GX device's Overview"};
   for (int i = 0; i < HOME_STYLES; i++) h += "<option value=" + std::to_string(i) + (s.homeStyle == i ? " selected" : "") + ">" + HOME_TEXT[i] + "</option>";
+#endif
   h += "</select><label for=theme>Theme</label><select id=theme name=theme>";
   static const char* THEME_TEXT[3] = {"Dark", "Light", "Auto: light by day, dark during the night hours below"};
   for (int i = 0; i < 3; i++) h += "<option value=" + std::to_string(i) + (s.theme == i ? " selected" : "") + ">" + THEME_TEXT[i] + "</option>";

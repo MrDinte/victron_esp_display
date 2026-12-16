@@ -110,6 +110,13 @@ static constexpr int BATT_W = 112, BATT_H = 54, BATT_PAD = 5, BATT_BORDER = 5;
 
 // ---- helpers -------------------------------------------------------------------
 static void show(lv_obj_t* o, bool on) { on ? lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+// The Home page "Boxes" style is on the 4" only; the knob keeps the round gauges (owner, 2026-12-17)
+#ifdef GC_40
+static constexpr bool HOME_BOXES = true;
+#else
+static constexpr bool HOME_BOXES = false;
+#endif
+static bool boxesHome(const Settings& s) { return HOME_BOXES && s.homeStyle == 1; }
 
 static void syncHome();
 static void openPack(int i);
@@ -237,7 +244,7 @@ static void roundBoxes(lv_obj_t* t);
 
 static void roundNow(lv_obj_t* t) {
   nTile = t;
-  roundBoxes(t);
+  if (HOME_BOXES) roundBoxes(t);
   nBody = plain(t);
   lv_obj_set_size(nBody, S, S);
   for (int i = 0; i < G_N; i++) {
@@ -258,8 +265,15 @@ static void roundNow(lv_obj_t* t) {
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
     return b;
   };
-  shortcut(-29, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
-  lv_obj_t* setBtn = shortcut(29, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  const int gap = HOME_BOXES ? 54 : 29;
+  shortcut(-gap, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
+  // switch the whole Home page between the round gauges and the boxes
+  if (HOME_BOXES)
+    shortcut(0, LV_SYMBOL_SHUFFLE, [](lv_event_t*) {
+      net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES));
+      update();
+    });
+  lv_obj_t* setBtn = shortcut(gap, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
   // red dot on the Settings shortcut while a newer firmware version is available
   lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_pad_all(setBtn, 0, 0);
@@ -1007,7 +1021,7 @@ static void roundControls(lv_obj_t* t) {
   lv_obj_align(qBright, LV_ALIGN_CENTER, 0, 0);
   qTheme = ctlPill(list, [](lv_event_t*) { net::setTheme((uint8_t)((net::settings().theme + 1) % 3)); });
   qPal = ctlPill(list, [](lv_event_t*) { net::setPalette((uint8_t)((net::settings().palette + 1) % PALETTES)); });
-  qHome = ctlPill(list, [](lv_event_t*) { net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES)); });
+  qHome = HOME_BOXES ? ctlPill(list, [](lv_event_t*) { net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES)); }) : nullptr;
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { openWifiPicker(); }), LV_SYMBOL_WIFI "  Change Wi-Fi");
   lv_label_set_text(ctlPill(list, [](lv_event_t*) { goPage(P_SET); }), LV_SYMBOL_SETTINGS "  All settings");
 }
@@ -1041,7 +1055,7 @@ static void updateControls(const Live& l, const Settings& s, bool ok) {
   lv_label_set_text_fmt(qBright, "Brightness %d%%", s.brightness);
   lv_label_set_text_fmt(qTheme, "Theme: %s", THEME_NAMES[s.theme % 3]);
   lv_label_set_text_fmt(qPal, "Colours: %s", PALETTE_NAMES[s.palette % PALETTES]);
-  lv_label_set_text_fmt(qHome, "Home: %s", HOME_STYLE_NAMES[s.homeStyle % HOME_STYLES]);
+  if (qHome) lv_label_set_text_fmt(qHome, "Home: %s", HOME_STYLE_NAMES[s.homeStyle % HOME_STYLES]);
 }
 
 // ---- This screen: its own battery, brightness, dimming, Wi-Fi signal ----------------
@@ -1988,14 +2002,14 @@ static void updateNow(const Live& l, const Settings& s, bool ok, bool low) {
     if (net::apMode()) lv_obj_clear_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(nBody, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(nBoxes, LV_OBJ_FLAG_HIDDEN);
+    if (nBoxes) lv_obj_add_flag(nBoxes, LV_OBJ_FLAG_HIDDEN);
     return;
   }
   lv_obj_add_flag(nSetup, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(nSetupBtn, LV_OBJ_FLAG_HIDDEN);
-  show(nBoxes, s.homeStyle == 1);
-  show(nBody, s.homeStyle != 1);
-  if (s.homeStyle == 1) {
+  if (nBoxes) show(nBoxes, boxesHome(s));
+  show(nBody, !boxesHome(s));
+  if (boxesHome(s)) {
     if (page == P_NOW) updateBoxes(l, s, ok, low);
     return;
   }
@@ -2406,7 +2420,7 @@ void update() {
   lv_obj_set_style_bg_color(statusDot, stat.color, 0);
   lv_obj_set_style_max_width(statusLbl, page == P_NOW ? 170 : 250, 0);
   lv_obj_align(lv_obj_get_parent(statusLbl), LV_ALIGN_TOP_MID, 0, page == P_NOW ? 258 : 282);
-  show(lv_obj_get_parent(statusLbl), !((page == P_NOW && s.homeStyle == 1) || page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
+  show(lv_obj_get_parent(statusLbl), !((page == P_NOW && boxesHome(s)) || page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
 
   // edge ring
   const bool haveSoc = ok && !std::isnan(l.soc);

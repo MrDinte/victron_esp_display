@@ -4,12 +4,13 @@ Updates come over the air: the red dot on Settings means a new version is ready.
 
 ## 0.7.2 (2026-12-16)
 
-**A second Home page style, "Boxes"**, like the GX device's Overview, on every screen: AC input, inverter/charger,
+**A second Home page style, "Boxes"**, like the GX device's Overview, on the 7", 4.3" and 4" (the knob keeps its round gauges): AC input, inverter/charger,
 solar, battery, AC loads and DC loads in boxes, with dots moving along the lines the way the power flows.
-Switch with **Home: Gauges / Boxes** on the Controls page (on the screen) or "Home page" on the phone page.
+Switch with the **switch button on the Home page** (top bar on the 7" and 4.3", the middle round button at the top on
+the 4"), **Home: Gauges / Boxes** on the Controls page, or "Home page" on the phone page.
 The round gauges stay the default.
 
-![Boxes Home page on every screen](docs/images/changelog/0.7.2-boxes.png)
+![The switch button on the Home page, gauges and boxes](docs/images/changelog/0.7.2-switch.png)
 
 ## 0.7.1 (2026-12-16)
 

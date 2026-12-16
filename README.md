@@ -29,7 +29,7 @@ What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 
 - **Shortcut buttons** (7", 4.3" and 4"): Home, Battery, Solar, Sensors and Settings from any page
 - **Now**: battery charge and power, solar, AC input, AC loads and DC loads, as round gauges like Venus OS,
-  or as **boxes with moving flow dots like the GX device's Overview** (Home: Gauges / Boxes on Controls or the phone page)
+  or (7", 4.3" and 4") as **boxes with moving flow dots like the GX device's Overview** (one tap on the switch button on the Home page)
 - **Controls**: switch the GX device's relays (when their function is Manual) and switch outputs
   such as a SmartSwitch or GX IO-Extender, plus brightness, theme, colours, dimming and Wi-Fi
 - **Battery**: charge, voltage, current, power, time to go, Ah used, temperature, today's in/out and lowest/highest charge

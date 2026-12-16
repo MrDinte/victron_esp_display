@@ -289,7 +289,11 @@ wanted "brighter colours or a red theme and or neon": palettes 4 Red and 5 Neon 
 
 Owner (2026-12-17): "switch the whole thing so home page looks more like a cerbogx with the boxes"; design approved
 ("that design is gold"). Setting `homeStyle` (NVS `home`, 0 Gauges default, 1 Boxes; `HOME_STYLE_NAMES`), switched by
-"Home: Gauges / Boxes" on Controls (all screens) and "Home page" on the phone page. 7"/4.3": `buildBoxes()` /
+a button on the Home page (owner: "make a button to switch full dash layouts"; 7"/4.3": `layoutBtn` in the top bar,
+Now page only, shows the other style's name; 4": middle round shortcut with the shuffle symbol, between
+Controls and Settings), "Home: Gauges / Boxes" on Controls and "Home page" on the phone page.
+**Not on the knob** (owner, 2026-12-17: "only push new design on 7in and 4.3in and 4in not the round knob"):
+ui_round.cpp `HOME_BOXES` is true only with GC_40; the knob builds no boxes, no switch, no pill, no phone-page choice. 7"/4.3": `buildBoxes()` /
 `updateBoxes()` in ui.cpp (containers `nowGauges` / `nowBoxes`; flow dots on an lv_timer every 40 ms, only while the
 Now page was drawn in the last 3 s). Knob/4": `roundBoxes()` / `updateBoxes()` in ui_round.cpp (`nBoxes`; the Controls/
 Settings shortcuts stay; status line hidden on Now in boxes style). Sim: `SIM_HOME=1`.
