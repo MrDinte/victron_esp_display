@@ -26,7 +26,9 @@ namespace ui {
 
 static constexpr int S = 360;  // the pages' size in design pixels (the knob's screen; 320 real on the 4")
 static constexpr int C = S / 2;            // centre
-enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_TANKS, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
+// Tanks and temperatures share one page (P_SENS) with a "Temps | Tanks" switch at the top (owner, 2026-12-17: "remove
+// the duplicate sensor page off the round knob screen": as two pages the knob stopped twice on the same switch).
+enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
 // Two rounds of pages: Now..Today, and Settings, This screen, Connection. The knob, the side arrows and
 // swipes stay in the round you're in; Settings is opened with the cog, and Home leaves it (owner,
 // 2026-12-15: "hide settings page from the swipes just accessible from the settings cog").
@@ -85,6 +87,7 @@ static lv_obj_t *sKeyRow[MAX_MPPT], *sKeyName[MAX_MPPT], *sKeyKwh[MAX_MPPT];
 static bool sDaysOpen = false;
 #ifdef GC_SIM
 static bool simSolarDays = false;
+static bool simTanks = false;  // SIM "tanks": the Sensors page showing its tanks
 #endif
 // AC input
 static lv_obj_t *aTitle, *aPow, *aPowUnit, *aLine, *aLimit, *aInv, *aLoads;
@@ -888,15 +891,25 @@ static void roundAc(lv_obj_t* t) {
   aLoads = listRow(t, "AC loads", C_LOAD, 224);
 }
 
-/** "Temps | Tanks" at the top of both pages, in place of the title (owner, 2026-12-17: "add button on sensor page
- *  to switch between water and temps"): a tap jumps to the other page. */
-static void tankTempSwitch(lv_obj_t* t, bool tanks) {
+/** "Temps | Tanks" at the top of the Sensors page, in place of the title (owner, 2026-12-17: "add button on sensor
+ *  page to switch between water and temps"): a tap flips the page between the temperatures and the tanks. */
+static lv_obj_t *eTemps, *eTanks, *eSwitch;
+static bool tanksView = false;
+static void showTanksView(bool tanks) {
+  tanksView = tanks;
+  if (!eSwitch) return;
+  show(eTanks, tanks);
+  show(eTemps, !tanks);
+  lv_btnmatrix_set_btn_ctrl(eSwitch, tanks ? 1 : 0, LV_BTNMATRIX_CTRL_CHECKED);
+}
+
+static void tankTempSwitch(lv_obj_t* t) {
   static const char* MAP[] = {"Temps", "Tanks", ""};
-  lv_obj_t* m = lv_btnmatrix_create(t);
+  lv_obj_t* m = eSwitch = lv_btnmatrix_create(t);
   lv_btnmatrix_set_map(m, MAP);
   lv_btnmatrix_set_btn_ctrl_all(m, LV_BTNMATRIX_CTRL_CHECKABLE);
   lv_btnmatrix_set_one_checked(m, true);
-  lv_btnmatrix_set_btn_ctrl(m, tanks ? 1 : 0, LV_BTNMATRIX_CTRL_CHECKED);
+  lv_btnmatrix_set_btn_ctrl(m, 0, LV_BTNMATRIX_CTRL_CHECKED);
   lv_obj_set_size(m, 176, 36);
   lv_obj_align(m, LV_ALIGN_TOP_MID, 0, 16);
   lv_obj_set_style_bg_color(m, C_TILE, 0);
@@ -918,17 +931,13 @@ static void tankTempSwitch(lv_obj_t* t, bool tanks) {
   lv_obj_add_event_cb(
       m,
       [](lv_event_t* e) {
-        lv_obj_t* o = lv_event_get_target(e);
-        const uint16_t i = lv_btnmatrix_get_selected_btn(o);
-        if (i == LV_BTNMATRIX_BTN_NONE) return;
-        lv_btnmatrix_set_btn_ctrl(o, (bool)(intptr_t)lv_event_get_user_data(e) ? 1 : 0, LV_BTNMATRIX_CTRL_CHECKED);  // stays as it was
-        goPage(i == 1 ? P_TANKS : P_SENS);
+        const uint16_t i = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
+        if (i != LV_BTNMATRIX_BTN_NONE) showTanksView(i == 1);
       },
-      LV_EVENT_VALUE_CHANGED, (void*)(intptr_t)tanks);
+      LV_EVENT_VALUE_CHANGED, nullptr);
 }
 
 static void roundTanks(lv_obj_t* t) {
-  tankTempSwitch(t, true);
   for (int i = 0; i < R_TANKS; i++) {
     kTank[i] = plain(t);
     lv_obj_set_size(kTank[i], 224, 42);
@@ -954,7 +963,6 @@ static void roundTanks(lv_obj_t* t) {
 
 // ---- Sensors: temperature (outer ring) and humidity (inner ring), like Venus OS's Environment ----
 static void roundSensors(lv_obj_t* t) {
-  tankTempSwitch(t, false);
   for (int i = 0; i < MAX_TEMPS; i++) {
     lv_obj_t* b = eBox[i] = plain(t);
     for (lv_obj_t** a : {&eTArc[i], &eHArc[i]}) {
@@ -1851,7 +1859,7 @@ static void sideShortcuts(lv_obj_t* screen) {
 
 static void syncSide() {
   for (int i = 0; i < N_SIDE; i++) {
-    const bool on = SIDE[i].page == P_SET ? page >= P_SET : page == SIDE[i].page || (SIDE[i].page == P_SENS && page == P_TANKS);
+    const bool on = SIDE[i].page == P_SET ? page >= P_SET : page == SIDE[i].page;
     lv_obj_set_style_bg_color(sideBtn[i], on ? C_FAINT : C_TILE, 0);
     lv_obj_set_style_text_color(sideIcon[i], on ? C_ACCENT : C_MUTED, 0);
     lv_obj_set_style_text_color(sideName[i], on ? C_INK : C_MUTED, 0);
@@ -1909,8 +1917,14 @@ void create() {
   roundPacks(t[P_PACKS]);
   roundSolar(t[P_SOLAR]);
   roundAc(t[P_AC]);
-  roundTanks(t[P_TANKS]);
-  roundSensors(t[P_SENS]);
+  eTemps = plain(t[P_SENS]);  // the Sensors page's two views, under its switch
+  lv_obj_set_size(eTemps, S, S);
+  eTanks = plain(t[P_SENS]);
+  lv_obj_set_size(eTanks, S, S);
+  roundSensors(eTemps);
+  roundTanks(eTanks);
+  tankTempSwitch(t[P_SENS]);
+  showTanksView(false);
   roundToday(t[P_TODAY]);
   roundSettings(t[P_SET]);
   roundScreen(t[P_SCREEN]);
@@ -2600,7 +2614,7 @@ void update() {
   lv_obj_set_style_bg_color(statusDot, stat.color, 0);
   lv_obj_set_style_max_width(statusLbl, page == P_NOW ? 170 : 250, 0);
   lv_obj_align(lv_obj_get_parent(statusLbl), LV_ALIGN_TOP_MID, 0, page == P_NOW ? 258 : 282);
-  show(lv_obj_get_parent(statusLbl), !((page == P_NOW && boxesHome(s)) || page == P_CTRL || page == P_PACKS || page == P_TANKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
+  show(lv_obj_get_parent(statusLbl), !((page == P_NOW && boxesHome(s)) || page == P_CTRL || page == P_PACKS || page == P_SENS || page == P_SET || page == P_SCREEN || page == P_CONN));
 
   // edge ring
   const bool haveSoc = ok && !std::isnan(l.soc);
@@ -2639,6 +2653,10 @@ void update() {
   updateCharger(l, s, ok);
   updateAcPage(l, s, ok);
   updateControls(l, s, ok);
+  if (tanksView && page != P_SENS) showTanksView(false);  // the Sensors page opens on the temperatures
+#ifdef GC_SIM
+  if (simTanks) showTanksView(true);
+#endif
   updateTanksPage(l, ok);
   updateSensorsPage(l, s, ok);
   updateTodayPage(l, s, ok);
@@ -2653,5 +2671,6 @@ void update() {
 /** SIM_PACK=<n>: pack n's own page open (1 = the first). */
 void simOpenPack(int n) { ui::simOpenPack = n - 1; }
 void simSolarDays() { ui::simSolarDays = true; }
+void simTanks() { ui::simTanks = true; }
 void simCharger(int n) { ui::simOpenCharger = n - 1; }
 #endif

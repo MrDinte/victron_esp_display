@@ -2,6 +2,14 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.4 (2026-12-17)
+
+**Knob and 4": Tanks and Temps are one page now.** They were two pages with the same "Temps | Tanks" switch, so the
+knob stopped twice on what looked like the same page. Now the Sensors page opens on the temperatures and the switch
+flips it to the tanks. The 7" and 4.3" are unchanged.
+
+![The knob and the 4": one Sensors page, Temps and Tanks](docs/images/changelog/0.7.4-sensors.png)
+
 ## 0.7.3 (2026-12-16)
 
 **Each solar charger has its own page**, on every screen: panel power, voltage and current (each input on chargers
