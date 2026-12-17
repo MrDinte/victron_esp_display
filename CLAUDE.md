@@ -283,7 +283,10 @@ Owner (2026-12-17): "add button on sensor page to switch between water and temps
 (7"/4.3", top right, "Temperatures | Tanks") and ui_round.cpp (knob/4", in place of the title, "Temps | Tanks"); it jumps
 between P_SENS and P_TANKS; the Sensors shortcut is lit on both. Owner: "make 2 more themes" -> rejected Ocean/Outback,
 wanted "brighter colours or a red theme and or neon": palettes 4 Red and 5 Neon (`PALETTES` = 6).
-0.7.0 on the 4": owner said "the 4in update didnt work for v7" (no details yet; published file checked and signed OK).
+0.7.0 on the 4": owner said "the 4in update didnt work for v7"; later "4in works" (resolved).
+**0.7.4, knob/4"** (owner, 2026-12-17: "remove the duplicate sensor page off the round knob"): P_TANKS is gone; the
+Sensors tile holds two views (`eTemps`, `eTanks`), the switch flips them (`showTanksView()`), and leaving the page resets
+it to Temps. Sim: page name `tanks` = Sensors in the tanks view. 7"/4.3" still have two pages.
 
 ## Home page "Boxes" (0.7.2)
 
@@ -578,7 +581,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   Pills: Colours (cycles), Theme, Dim, Restart. Reset all: hold for 5 s.
 
 ### Knob UI (360×360 round; `ui_round.cpp`)
-- 12 pages (0.6.0): Now, Controls, Battery, Batteries, Solar, AC input, Tanks, Sensors, Today, Settings, This
+- 11 pages (0.7.4): Now, Controls, Battery, Batteries, Solar, AC input, Sensors (Temps | Tanks), Today, Settings, This
   screen, Connection. The knob turns round and round through them; swiping works too. Since 0.4.1 (owner:
   "slow down the page scrolling its way too fast") one page per turn, at most one every 350 ms
   (`KNOB_GAP_MS`); the Wi-Fi list scrolls one row per turn.
