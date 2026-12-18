@@ -5,8 +5,8 @@ Updates come over the air: the red dot on Settings means a new version is ready.
 ## 0.7.5 (2026-12-18)
 
 **Knob and 4": bigger buttons for the solar chargers.** The Solar page has a big **Chargers** button (no more tapping
-small text). It opens the chargers side by side, like the Batteries page: each one a panel that fills with its power
-against today's best, with its watts, state (a fault in red) and today's kWh. Tap a charger for its own page;
+small text). It opens the chargers side by side, like the Batteries page: each one a box with the solar panel symbol
+(lit while it makes power), its watts, state (a fault in red) and today's kWh. Tap a charger for its own page;
 **Last 14 days** is a button at the bottom, and the chargers under the 14-day chart are big buttons too.
 
 ![The knob's Solar page and its chargers, and the 4"](docs/images/changelog/0.7.5-chargers.png)

@@ -604,8 +604,8 @@ static void openSolarDays(bool on) {
 }
 
 // ---- the chargers side by side, like the Batteries page (owner, 2026-12-18: "something similar to the battery page,
-// larger mppt button like battery 1 & 2"): a panel filling with its power against today's best; tap one for its page.
-static lv_obj_t *sChg, *sChgCol[MAX_MPPT], *sChgName[MAX_MPPT], *sChgBox[MAX_MPPT], *sChgFill[MAX_MPPT], *sChgIcon[MAX_MPPT],
+// larger mppt button like battery 1 & 2"): a box with the panel symbol, its power, state and today; tap one for its page.
+static lv_obj_t *sChg, *sChgCol[MAX_MPPT], *sChgName[MAX_MPPT], *sChgBox[MAX_MPPT], *sChgIcon[MAX_MPPT],
     *sChgW[MAX_MPPT], *sChgState[MAX_MPPT], *sChgToday[MAX_MPPT], *sChgHint, *sChgDays;
 static bool sChgOpen = false;
 
@@ -653,19 +653,11 @@ static void buildChargers(lv_obj_t* scr) {
     sChgName[i] = label(c, &lv_font_montserrat_16, C_MUTED, "");
     lv_label_set_long_mode(sChgName[i], LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(sChgName[i], LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t* b = sChgBox[i] = plain(c);  // the panel: a frame that fills from the bottom with the power
+    lv_obj_t* b = sChgBox[i] = plain(c);  // an outline box with the panel symbol (owner, 2026-12-18: no fill)
     lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_set_style_border_width(b, 3, 0);
+    lv_obj_set_style_border_width(b, 2, 0);
     lv_obj_set_style_border_color(b, C_FAINT, 0);
-    lv_obj_set_style_bg_color(b, C_TILE, 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(b, 5, 0);
-    sChgFill[i] = plain(b);
-    lv_obj_set_style_radius(sChgFill[i], 5, 0);
-    lv_obj_set_style_bg_opa(sChgFill[i], LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(sChgFill[i], C_SOLAR, 0);
-    lv_obj_align(sChgFill[i], LV_ALIGN_BOTTOM_MID, 0, 0);
-    sChgIcon[i] = label(b, &eh_icons_28, C_INK, ICON_PANEL);
+    sChgIcon[i] = label(b, &eh_icons_44, C_SOLAR, ICON_PANEL);
     lv_obj_center(sChgIcon[i]);
     sChgW[i] = label(c, &lv_font_montserrat_24, C_SOLAR, "");
     sChgState[i] = label(c, &lv_font_montserrat_14, C_INK, "");
@@ -717,14 +709,9 @@ static void updateChargers(const Live& l, bool ok) {
     (lv_obj_set_height)(sChgName[i], lay.nameF->line_height);  // one line, dots when too long
     lv_label_set_text(sChgName[i], c.name);
     lv_obj_set_size(sChgBox[i], lay.bw, lay.bh);
-    // the fill: now against today's best (or 100 W before there is one)
-    const float w = std::isnan(c.kw) ? 0 : c.kw * 1000;
-    const float top = fmaxf(std::isnan(c.maxW) ? 100 : c.maxW, fmaxf(w, 1));
-    const int inner = lay.bh - 16;
-    const int h = (int)lroundf(fminf(w / top, 1) * inner);
-    show(sChgFill[i], h >= 2);
-    lv_obj_set_size(sChgFill[i], lay.bw - 16, h);
-    lv_obj_set_style_text_color(sChgIcon[i], h > inner / 2 ? C_BG : C_INK, 0);
+    // the symbol in the solar colour while it makes power, muted when it doesn't
+    lv_obj_set_style_text_font(sChgIcon[i], n <= 2 ? &eh_icons_44 : &eh_icons_28, 0);
+    lv_obj_set_style_text_color(sChgIcon[i], !std::isnan(c.kw) && c.kw * 1000 >= 1 ? C_SOLAR : C_MUTED, 0);
     lv_obj_set_style_text_font(sChgW[i], lay.wF, 0);
     if (std::isnan(c.kw)) lv_label_set_text(sChgW[i], DASH);
     else if (c.kw >= 1) lv_label_set_text_fmt(sChgW[i], "%.2f kW", c.kw);
