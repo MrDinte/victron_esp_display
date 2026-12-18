@@ -40,6 +40,7 @@ struct Settings {
   uint8_t dimLevel = 10;        // brightness when dimmed, %; 0 = backlight off
   uint8_t homeStyle = 0;        // Home page: 0 round gauges, 1 boxes like the GX device's Overview
   uint8_t sleepAfterMin = 10;   // backlight off after this many minutes without a touch; 0 = never
+  bool flip = false;            // picture and touch turned 180 degrees (e.g. the knob with its cable out the top)
   bool nightDim = true;         // also dim overnight
   uint16_t nightStart = 20 * 60, nightEnd = 7 * 60;  // minutes after midnight
   std::string updateUrl;        // where to look for firmware updates ("" = the project's own site)
@@ -111,6 +112,7 @@ void setTheme(uint8_t theme);
 void setDimAfter(uint8_t minutes);
 void setSleepAfter(uint8_t minutes);
 void setHomeStyle(uint8_t style);
+void setFlip(bool on);
 void setBrightness(uint8_t percent);
 /** Battery bridge: save the batteries' Bluetooth addresses (found by themselves). */
 void setPackAddrs(const std::string& addrs);

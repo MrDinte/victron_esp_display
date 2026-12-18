@@ -113,6 +113,7 @@ void setPalette(uint8_t p) { S.palette = p; }
 void setDimAfter(uint8_t m) { S.dimAfterMin = m; }
 void setSleepAfter(uint8_t m) { S.sleepAfterMin = m; }
 void setHomeStyle(uint8_t m) { S.homeStyle = m % HOME_STYLES; }
+void setFlip(bool on) { S.flip = on; }
 void setTheme(uint8_t t) { S.theme = t; }
 void setBrightness(uint8_t b) { S.brightness = b; }
 int wifiRssi() { return -58; }
@@ -344,8 +345,13 @@ int main(int argc, char** argv) {
   ui::create();
   for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
-#if defined(GC_KNOB18) || defined(GC_40)
+#if defined(GC_KNOB18)
+    const char* pages[] = {"now", "battery", "batteries", "solar", "ac", "sensors", "today", "settings", "screen", "connection"};  // no Controls
+#endif
+#if defined(GC_40)
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "sensors", "today", "settings", "screen", "connection"};
+#endif
+#if defined(GC_KNOB18) || defined(GC_40)
     void simTanks();
     if (!strcmp(argv[2], "tanks")) simTanks(), argv[2] = (char*)"sensors";  // tanks are a view of the Sensors page
     // Batteries page: SIM_PACKS=<1..4> packs, SIM_PACKALARM=<1 warning, 2 protection> on the last one,

@@ -2,6 +2,17 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.6 (2026-12-18)
+
+**Upside down**, for a knob with its cable coming out the top: the picture and touch turn round. A button on the
+knob's and the 4"'s This screen page (Settings, then turn to This screen), and a tick box on the phone page for every screen.
+
+**Knob: no Controls page.** Relays aren't switched from the knob any more; Now has only the Settings button, and the
+knob turns from Now straight to Battery. Brightness, theme, colours and Wi-Fi are on Settings and This screen.
+The 4" keeps its Controls page.
+
+![The knob's Now page and This screen with Upside down](docs/images/changelog/0.7.6-knob.png)
+
 ## 0.7.5 (2026-12-18)
 
 **Knob and 4": bigger buttons for the solar chargers.** The Solar page has a big **Chargers** button (no more tapping

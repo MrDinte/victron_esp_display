@@ -167,6 +167,7 @@ static void load() {
   nvs_get_u8(h, "dimlevel", &S.dimLevel);
   nvs_get_u8(h, "sleepafter", &S.sleepAfterMin);
   nvs_get_u8(h, "home", &S.homeStyle);
+  if (nvs_get_u8(h, "flip", &u8) == ESP_OK) S.flip = u8;
   if (nvs_get_u8(h, "nightdim", &u8) == ESP_OK) S.nightDim = u8;
   nvs_get_u16(h, "nstart", &S.nightStart);
   nvs_get_u16(h, "nend", &S.nightEnd);
@@ -205,6 +206,7 @@ static void save() {
   nvs_set_u8(h, "dimlevel", S.dimLevel);
   nvs_set_u8(h, "sleepafter", S.sleepAfterMin);
   nvs_set_u8(h, "home", S.homeStyle);
+  nvs_set_u8(h, "flip", S.flip ? 1 : 0);
   nvs_set_u8(h, "nightdim", S.nightDim ? 1 : 0);
   nvs_set_u16(h, "nstart", S.nightStart);
   nvs_set_u16(h, "nend", S.nightEnd);
@@ -246,6 +248,12 @@ void setDimAfter(uint8_t minutes) {
 void setSleepAfter(uint8_t minutes) {
   std::lock_guard<std::mutex> g(lock);
   S.sleepAfterMin = minutes;
+  save();
+}
+
+void setFlip(bool on) {
+  std::lock_guard<std::mutex> g(lock);
+  S.flip = on;
   save();
 }
 
@@ -636,7 +644,9 @@ static std::string page(const std::string& message, bool good) {
   snprintf(ns, sizeof ns, "%02u:%02u", s.nightStart / 60, s.nightStart % 60);
   snprintf(ne, sizeof ne, "%02u:%02u", s.nightEnd / 60, s.nightEnd % 60);
   h += std::string("</select><div class=chk><input type=checkbox id=nightdim name=nightdim value=1") + (s.nightDim ? " checked" : "") +
-       "><label for=nightdim style='margin:0'>Also dim overnight</label></div><div class=row><div><label for=nstart>From</label><input type=time id=nstart name=nstart value='" + ns +
+       "><label for=nightdim style='margin:0'>Also dim overnight</label></div>" +
+       "<div class=chk><input type=checkbox id=flip name=flip value=1" + (s.flip ? " checked" : "") +
+       "><label for=flip style='margin:0'>Upside down (picture and touch turned round)</label></div><div class=row><div><label for=nstart>From</label><input type=time id=nstart name=nstart value='" + ns +
        "'></div><div><label for=nend>Until</label><input type=time id=nend name=nend value='" + ne +
        "'></div></div><p class=help>Touching the screen brings it back to full brightness. Dimmed brightness 0 turns the backlight off.</p></div>";
 
@@ -804,6 +814,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
   const long dimLevel = strtol(formField(body, "dimlevel").c_str(), nullptr, 10);
   uint16_t nStart = 20 * 60, nEnd = 7 * 60;
   const bool nightDim = hasField(body, "nightdim");
+  const bool flip = hasField(body, "flip");
   if (nightDim && (!parseHm(trim(formField(body, "nstart")), nStart) || !parseHm(trim(formField(body, "nend")), nEnd) || nStart == nEnd))
     return sendPage(req, "400 Bad Request", "Night dimming: enter a start and end time, e.g. 20:00 until 07:00.", false);
   if (dimLevel < 0 || dimLevel > 100) return sendPage(req, "400 Bad Request", "Dimmed brightness should be 0 to 100 %.", false);
@@ -851,6 +862,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
     if (hasField(body, "home")) S.homeStyle = (uint8_t)constrain(strtol(formField(body, "home").c_str(), nullptr, 10), 0L, (long)HOME_STYLES - 1);
     if (hasField(body, "sleepafter")) S.sleepAfterMin = (uint8_t)constrain(strtol(formField(body, "sleepafter").c_str(), nullptr, 10), 0L, 120L);
     S.nightDim = nightDim;
+    S.flip = flip;
     if (nightDim) S.nightStart = nStart, S.nightEnd = nEnd;
 #ifdef GC_BRIDGE
     if (hasField(body, "npacks")) S.packCount = (uint8_t)constrain(strtol(formField(body, "npacks").c_str(), nullptr, 10), 1L, 4L);
