@@ -75,6 +75,10 @@ the inverter/charger, loads, tanks and temperatures.
     The 7" renders were checked pixel-identical after adding this.
   - Preview: `BOARD=43 sh sim/build.sh && sh sim/render43.sh` (writes `docs/images/screen-43.png`).
 - **Round knob**: Waveshare ESP32-S3-Knob-Touch-LCD-1.8, 360x360 round, rotary knob. PlatformIO env `knob18` (CMake var `GC_BOARD=knob18`, define `GC_KNOB18`).
+  Battery (owner, 2026-12-18: "does battery on knob screen just die once unplugged", "goes down in percentage very fast"):
+  no power saving yet (240 MHz always, UI loop every 5-20 ms with touch polling even asleep, Wi-Fi on, panel on with
+  backlight off), and the % is from the loaded voltage only. A battery saver (DFS/light sleep while asleep, panel sleep-in,
+  slower loop, idle voltage reading) was offered; owner: "Don't worry about battery I'll leave out connected". Parked.
 - **Battery bridge** (0.6.0, no screen): an ESP32-S3 N16R8 dev board (the owner bought a "Lonely Binary ESP32-S3 N16R8
   Gold Edition" with an antenna) in the caravan reads the owner's **2x WattCycle 12 V 314 Ah Smart Mini** (Bluetooth only,
   2025) and sends them to the Cerbo. PlatformIO env `bridge` (CMake `GC_BOARD=bridge`, define `GC_BRIDGE`, project
