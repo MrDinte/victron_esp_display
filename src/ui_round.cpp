@@ -87,7 +87,8 @@ static lv_obj_t *sKeyRow[MAX_MPPT], *sKeyName[MAX_MPPT], *sKeyKwh[MAX_MPPT];
 static bool sDaysOpen = false;
 #ifdef GC_SIM
 static bool simSolarDays = false;
-static bool simTanks = false;  // SIM "tanks": the Sensors page showing its tanks
+static bool simTanks = false;
+static bool simChargers = false;  // SIM_CHARGERS: the chargers side by side open  // SIM "tanks": the Sensors page showing its tanks
 #endif
 // AC input
 static lv_obj_t *aTitle, *aPow, *aPowUnit, *aLine, *aLimit, *aInv, *aLoads;
@@ -125,8 +126,10 @@ static void syncHome();
 static void openPack(int i);
 static void openSolarDays(bool on);
 static void openCharger(int i);
+static void openChargers(bool on);
 static void closeOverlays() {
   openPack(-1);
+  openChargers(false);
   openSolarDays(false);
   openCharger(-1);
 }
@@ -564,6 +567,10 @@ static void layoutPacks(int n) {
   if (pOpen >= n) openPack(-1);
 }
 
+static bool sHasChargers = false;  // a charger with its own page (not only PV inverters)
+/** The Solar page's button: the chargers side by side (like Batteries), or straight to the 14 days without any. */
+static void openSolarMore() { sHasChargers ? openChargers(true) : openSolarDays(true); }
+
 static void roundSolar(lv_obj_t* t) {
   centred(t, &lv_font_montserrat_16, C_MUTED, 50, "Solar now");
   sNow = bigValue(t, &eh_num_76, C_SOLAR, "W", 70, &sNowUnit);
@@ -585,15 +592,154 @@ static void roundSolar(lv_obj_t* t) {
   lv_obj_set_ext_click_area(b, 6);
   sHint = label(b, &lv_font_montserrat_16, C_ACCENT, "Last 14 days");
   lv_obj_center(sHint);
-  lv_obj_add_event_cb(b, [](lv_event_t*) { openSolarDays(true); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(b, [](lv_event_t*) { openSolarMore(); }, LV_EVENT_CLICKED, nullptr);
   lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(t, [](lv_event_t*) { if (!lv_obj_has_flag(sHintBtn, LV_OBJ_FLAG_HIDDEN)) openSolarDays(true); },
+  lv_obj_add_event_cb(t, [](lv_event_t*) { if (!lv_obj_has_flag(sHintBtn, LV_OBJ_FLAG_HIDDEN)) openSolarMore(); },
                       LV_EVENT_CLICKED, nullptr);
 }
 
 static void openSolarDays(bool on) {
   sDaysOpen = on;
   if (sDays) show(sDays, on);
+}
+
+// ---- the chargers side by side, like the Batteries page (owner, 2026-12-18: "something similar to the battery page,
+// larger mppt button like battery 1 & 2"): a panel filling with its power against today's best; tap one for its page.
+static lv_obj_t *sChg, *sChgCol[MAX_MPPT], *sChgName[MAX_MPPT], *sChgBox[MAX_MPPT], *sChgFill[MAX_MPPT], *sChgIcon[MAX_MPPT],
+    *sChgW[MAX_MPPT], *sChgState[MAX_MPPT], *sChgToday[MAX_MPPT], *sChgHint, *sChgDays;
+static bool sChgOpen = false;
+
+static void openChargers(bool on) {
+  sChgOpen = on;
+  if (sChg) show(sChg, on);
+}
+
+static lv_obj_t* overlayBack(lv_obj_t* parent, lv_event_cb_t cb) {
+  lv_obj_t* back = lv_btn_create(parent);
+  lv_obj_set_size(back, 110, 34);
+  lv_obj_align(back, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_set_style_radius(back, 17, 0);
+  lv_obj_set_style_bg_color(back, C_TILE, 0);
+  lv_obj_set_style_bg_color(back, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(back, 0, 0);
+  lv_obj_set_style_pad_all(back, 0, 0);
+  lv_obj_set_ext_click_area(back, 8);
+  lv_obj_center(label(back, &lv_font_montserrat_16, C_INK, LV_SYMBOL_LEFT "  Back"));
+  lv_obj_add_event_cb(back, cb, LV_EVENT_CLICKED, nullptr);
+  return back;
+}
+
+static void buildChargers(lv_obj_t* scr) {
+  sChg = plain(scr);
+  lv_obj_set_size(sChg, S, S);
+  lv_obj_set_style_radius(sChg, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(sChg, C_BG, 0);
+  lv_obj_set_style_bg_opa(sChg, LV_OPA_COVER, 0);
+  lv_obj_add_flag(sChg, LV_OBJ_FLAG_CLICKABLE);  // taps and swipes stop here
+  overlayBack(sChg, [](lv_event_t*) { openChargers(false); });
+  for (int i = 0; i < MAX_MPPT; i++) {
+    lv_obj_t* c = sChgCol[i] = plain(sChg);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(c, 6);
+    lv_obj_set_style_radius(c, 12, 0);
+    lv_obj_set_style_bg_color(c, C_TILE, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(c, [](lv_event_t* e) { openCharger((int)(intptr_t)lv_event_get_user_data(e)); }, LV_EVENT_CLICKED,
+                        (void*)(intptr_t)i);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_ver(c, 4, 0);
+    lv_obj_set_style_pad_row(c, 3, 0);
+    sChgName[i] = label(c, &lv_font_montserrat_16, C_MUTED, "");
+    lv_label_set_long_mode(sChgName[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(sChgName[i], LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t* b = sChgBox[i] = plain(c);  // the panel: a frame that fills from the bottom with the power
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_style_border_width(b, 3, 0);
+    lv_obj_set_style_border_color(b, C_FAINT, 0);
+    lv_obj_set_style_bg_color(b, C_TILE, 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(b, 5, 0);
+    sChgFill[i] = plain(b);
+    lv_obj_set_style_radius(sChgFill[i], 5, 0);
+    lv_obj_set_style_bg_opa(sChgFill[i], LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(sChgFill[i], C_SOLAR, 0);
+    lv_obj_align(sChgFill[i], LV_ALIGN_BOTTOM_MID, 0, 0);
+    sChgIcon[i] = label(b, &eh_icons_28, C_INK, ICON_PANEL);
+    lv_obj_center(sChgIcon[i]);
+    sChgW[i] = label(c, &lv_font_montserrat_24, C_SOLAR, "");
+    sChgState[i] = label(c, &lv_font_montserrat_14, C_INK, "");
+    lv_label_set_long_mode(sChgState[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(sChgState[i], LV_TEXT_ALIGN_CENTER, 0);
+    sChgToday[i] = label(c, &lv_font_montserrat_14, C_MUTED, "");
+    lv_label_set_long_mode(sChgToday[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(sChgToday[i], LV_TEXT_ALIGN_CENTER, 0);
+  }
+  sChgHint = centred(sChg, &lv_font_montserrat_14, C_MUTED, 252, "Tap a charger for its details");
+  lv_obj_t* d = sChgDays = lv_btn_create(sChg);
+  lv_obj_set_size(d, 200, 36);
+  lv_obj_align(d, LV_ALIGN_TOP_MID, 0, 276);
+  lv_obj_set_style_radius(d, 18, 0);
+  lv_obj_set_style_bg_color(d, C_TILE, 0);
+  lv_obj_set_style_bg_color(d, C_FAINT, LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(d, 0, 0);
+  lv_obj_set_style_pad_all(d, 0, 0);
+  lv_obj_set_ext_click_area(d, 6);
+  lv_obj_center(label(d, &lv_font_montserrat_16, C_ACCENT, "Last 14 days  " LV_SYMBOL_RIGHT));
+  lv_obj_add_event_cb(d, [](lv_event_t*) { openSolarDays(true); }, LV_EVENT_CLICKED, nullptr);
+  openChargers(false);
+}
+
+static void updateChargers(const Live& l, bool ok) {
+  if (!sChgOpen) return;
+  const int n = ok ? std::min(l.nMppt, MAX_MPPT) : 0;
+  struct L {
+    int cx[MAX_MPPT], colW, bw, bh;
+    const lv_font_t *wF, *nameF;
+  };
+  constexpr int C = S / 2;
+  static const L LAYOUT[MAX_MPPT + 1] = {
+      {{}, 0, 0, 0, nullptr, nullptr},
+      {{C}, 180, 150, 96, &lv_font_montserrat_28, &lv_font_montserrat_16},
+      {{C - 66, C + 66}, 128, 108, 90, &lv_font_montserrat_28, &lv_font_montserrat_16},
+      {{C - 90, C, C + 90}, 88, 80, 80, &lv_font_montserrat_24, &lv_font_montserrat_14},
+      {{C - 102, C - 34, C + 34, C + 102}, 64, 58, 70, &lv_font_montserrat_20, &lv_font_montserrat_14},  // clear of Home
+  };
+  const L& lay = LAYOUT[n];
+  for (int i = 0; i < MAX_MPPT; i++) {
+    show(sChgCol[i], i < n);
+    if (i >= n) continue;
+    const SolarCharger& c = l.mppt[i];
+    lv_obj_set_size(sChgCol[i], lay.colW, LV_SIZE_CONTENT);
+    lv_obj_set_pos(sChgCol[i], lay.cx[i] - lay.colW / 2, 52);
+    lv_obj_set_style_text_font(sChgName[i], lay.nameF, 0);
+    lv_obj_set_width(sChgName[i], lay.colW);
+    (lv_obj_set_height)(sChgName[i], lay.nameF->line_height);  // one line, dots when too long
+    lv_label_set_text(sChgName[i], c.name);
+    lv_obj_set_size(sChgBox[i], lay.bw, lay.bh);
+    // the fill: now against today's best (or 100 W before there is one)
+    const float w = std::isnan(c.kw) ? 0 : c.kw * 1000;
+    const float top = fmaxf(std::isnan(c.maxW) ? 100 : c.maxW, fmaxf(w, 1));
+    const int inner = lay.bh - 16;
+    const int h = (int)lroundf(fminf(w / top, 1) * inner);
+    show(sChgFill[i], h >= 2);
+    lv_obj_set_size(sChgFill[i], lay.bw - 16, h);
+    lv_obj_set_style_text_color(sChgIcon[i], h > inner / 2 ? C_BG : C_INK, 0);
+    lv_obj_set_style_text_font(sChgW[i], lay.wF, 0);
+    if (std::isnan(c.kw)) lv_label_set_text(sChgW[i], DASH);
+    else if (c.kw >= 1) lv_label_set_text_fmt(sChgW[i], "%.2f kW", c.kw);
+    else lv_label_set_text_fmt(sChgW[i], "%.0f W", c.kw * 1000);
+    const int err = c.error;
+    lv_obj_set_width(sChgState[i], lay.colW);
+    (lv_obj_set_height)(sChgState[i], lv_font_montserrat_14.line_height);  // one line: the charger's page has it in full
+    lv_obj_set_style_text_color(sChgState[i], err > 0 ? C_BAD : C_INK, 0);
+    lv_label_set_text(sChgState[i], err > 0 ? chargerError(err) : c.state >= 0 ? stateName(c.state) : c.pvInverter ? "PV inverter" : "");
+    lv_obj_set_width(sChgToday[i], lay.colW);
+    if (std::isnan(c.todayKWh)) lv_label_set_text(sChgToday[i], "");
+    else lv_label_set_text_fmt(sChgToday[i], n >= 3 ? "%.1f kWh" : "Today %.2f kWh", c.todayKWh);
+    c.pvInverter ? lv_obj_clear_flag(sChgCol[i], LV_OBJ_FLAG_CLICKABLE) : lv_obj_add_flag(sChgCol[i], LV_OBJ_FLAG_CLICKABLE);
+  }
+  lv_label_set_text(sChgHint, n == 1 ? "Tap the charger for its details" : "Tap a charger for its details");
 }
 
 /** Each charger's colour in the chart: shades of the solar colour (the same as on the 7"). */
@@ -689,11 +835,12 @@ static void updateSolarDays(const Live& l, bool ok) {
   const bool have = known >= 2;
   int chargers = 0;  // solar chargers with their own page (not PV inverters)
   for (int i = 0; i < n; i++) chargers += !l.mppt[i].pvInverter;
+  sHasChargers = chargers > 0;
   show(sHintBtn, have || chargers > 0);
-  lv_label_set_text(sHint, have && chargers ? "14 days & chargers  " LV_SYMBOL_RIGHT
-                           : have           ? "Last 14 days  " LV_SYMBOL_RIGHT
-                           : chargers > 1   ? "Each charger  " LV_SYMBOL_RIGHT
-                                            : "The charger  " LV_SYMBOL_RIGHT);
+  lv_label_set_text(sHint, chargers > 1 ? "Chargers  " LV_SYMBOL_RIGHT
+                           : chargers   ? "The charger  " LV_SYMBOL_RIGHT
+                                        : "Last 14 days  " LV_SYMBOL_RIGHT);
+  if (sChgDays) show(sChgDays, have);
   if (!sDaysOpen) return;
   show(sDaysNone, !have);
   show(sDaysTotal, have);
@@ -1987,7 +2134,8 @@ void create() {
     lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, 0);
   }
   buildPackDetail(scr);  // a pack's own page, over the pages
-  buildSolarDays(scr);    // solar's last 14 days, over the pages
+  buildChargers(scr);     // solar's chargers side by side, over the pages
+  buildSolarDays(scr);    // solar's last 14 days, over those
   buildCharger(scr);      // a charger's own page, over those
   // Home, above the pages and a pack's page (the Wi-Fi overlays built next cover it)
   homeBtn = lv_btn_create(scr);
@@ -2035,7 +2183,7 @@ void knob(int clicks) {
   if (clicks == 0 || wifiView == WV_JOIN) return;
   if (lv_tick_elaps(lastKnobMs) < KNOB_GAP_MS) return;
   lastKnobMs = lv_tick_get();
-  if (pOpen >= 0 || sDaysOpen || cOpen >= 0) {  // a pack's page, solar's 14 days or a charger is open: the turn takes you back
+  if (pOpen >= 0 || sDaysOpen || sChgOpen || cOpen >= 0) {  // a pack's page or a solar overlay is open: the turn takes you back
     closeOverlays();
     return;
   }
@@ -2678,6 +2826,11 @@ void update() {
 #endif
   updateSolarPage(l, ok);
   if (sDaysOpen && page != P_SOLAR) openSolarDays(false);
+  if (sChgOpen && page != P_SOLAR) openChargers(false);
+#ifdef GC_SIM
+  if (simChargers) openChargers(true);
+#endif
+  updateChargers(l, ok);
 #ifdef GC_SIM
   if (simSolarDays) openSolarDays(true);
 #endif
@@ -2708,5 +2861,6 @@ void update() {
 void simOpenPack(int n) { ui::simOpenPack = n - 1; }
 void simSolarDays() { ui::simSolarDays = true; }
 void simTanks() { ui::simTanks = true; }
+void simChargers() { ui::simChargers = true; }
 void simCharger(int n) { ui::simOpenCharger = n - 1; }
 #endif
