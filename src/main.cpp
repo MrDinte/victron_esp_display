@@ -45,8 +45,19 @@ void liveSet(const Live& v) {
 // for ever, owner 2026-12-09, while the knob connected at once). Keep them to about 20 KB each.
 static constexpr int BUF_LINES = board::SCREEN_W >= 1000 ? 10 : board::SCREEN_W >= 800 ? 12 : board::SCREEN_W >= 480 ? 20 : 30;
 
+// Upside down (setting "flip"; owner, 2026-12-18: "flip screen on knob if I want charger coming out the top"):
+// each block is turned 180 degrees here, its pixels reversed and its place mirrored, and touches mirrored to
+// match. Works on every board, and keeps the knob's even areas even (the screens are an even size).
+static volatile bool flipped = false;
+
 static void flush(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
-  board::draw(a->x1, a->y1, a->x2, a->y2, px);
+  if (flipped) {
+    std::reverse(px, px + (size_t)(a->x2 - a->x1 + 1) * (a->y2 - a->y1 + 1));
+    board::draw(board::SCREEN_W - 1 - a->x2, board::SCREEN_H - 1 - a->y2, board::SCREEN_W - 1 - a->x1,
+                board::SCREEN_H - 1 - a->y1, px);
+  } else {
+    board::draw(a->x1, a->y1, a->x2, a->y2, px);
+  }
   lv_disp_flush_ready(drv);
 }
 
@@ -68,6 +79,7 @@ static bool swallow = false;  // the touch that wakes the screen shouldn't press
 static void readTouch(lv_indev_drv_t*, lv_indev_data_t* d) {
   uint16_t x, y;
   const bool down = board::touch(&x, &y);
+  if (down && flipped) x = board::SCREEN_W - 1 - x, y = board::SCREEN_H - 1 - y;
   if (down) lastTouchMs = millis();
   if (down && dimmed) swallow = true;
   if (swallow) {
@@ -177,6 +189,11 @@ static void uiTask(void*) {
       } else if (!asleep && blank) {
         lv_obj_del(blank);
         blank = nullptr;
+      }
+      if (s.flip != flipped) {  // turned round: draw everything again the new way
+        flipped = s.flip;
+        lv_obj_invalidate(lv_scr_act());
+        lv_obj_invalidate(lv_layer_top());
       }
       if (!asleep) ui::update();
       // While an update downloads and writes, keep the backlight low: Wi-Fi at full speed plus

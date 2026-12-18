@@ -102,7 +102,7 @@ static lv_obj_t *xAddr, *xWifi, *xPal, *xTheme, *xFw, *xReset;
 // "Change Wi-Fi": the setup hotspot is open; a QR code for the phone to join it
 static lv_obj_t *wifiBox, *wifiCard, *wifiSteps, *wifiWait, *wifiClose;
 // This screen
-static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dSleep, *dWifi, *dUp;
+static lv_obj_t *dBatt, *dBattSub, *dBright, *dDim, *dSleep, *dFlip, *dWifi;
 // Connection: each link from Wi-Fi to the GX device, with a coloured dot
 enum { C_ROW_WIFI, C_ROW_ADDR, C_ROW_NET, C_ROW_GX, C_ROW_MQTT, C_ROW_DATA, C_ROWS };
 static lv_obj_t *cDot[C_ROWS], *cVal[C_ROWS], *cProblem;
@@ -1468,8 +1468,11 @@ static void roundScreen(lv_obj_t* t) {
     while (i < 6 && SLEEP_CHOICES[i] != cur) i++;
     net::setSleepAfter(SLEEP_CHOICES[(i + 1) % 6]);
   });
-  dWifi = centred(t, &lv_font_montserrat_14, C_MUTED, 258);
-  dUp = centred(t, &lv_font_montserrat_14, C_MUTED, 278);
+  // upside down, e.g. with the cable out the top (owner, 2026-12-18)
+  dFlip = pill(t, 220, 254, [](lv_event_t*) { net::setFlip(!net::settings().flip); });
+  dWifi = centred(t, &lv_font_montserrat_14, C_MUTED, 296);
+  lv_obj_set_width(dWifi, 230);
+  lv_label_set_long_mode(dWifi, LV_LABEL_LONG_DOT);
 }
 
 static void updateScreenPage(const Settings& s) {
@@ -1492,14 +1495,17 @@ static void updateScreenPage(const Settings& s) {
   else lv_label_set_text(dDim, "Never dims");
   if (s.sleepAfterMin) lv_label_set_text_fmt(dSleep, "Sleep after %u min", s.sleepAfterMin);
   else lv_label_set_text(dSleep, "Never sleeps");
+  lv_label_set_text(dFlip, s.flip ? "Upside down: on" : "Upside down: off");
+  // Wi-Fi and how long it's been on, on one line
   const int rssi = net::wifiRssi();
   const std::string why = net::wifiProblem(true);
-  if (!rssi) lv_label_set_text_fmt(dWifi, "Wi-Fi: %s", why.empty() ? "not connected" : why.c_str());
-  else lv_label_set_text_fmt(dWifi, "Wi-Fi signal: %s (%d dBm)", rssi > -60 ? "good" : rssi > -72 ? "fair" : "weak", rssi);
   const uint32_t up = millis() / 60000;
-  if (up < 60) lv_label_set_text_fmt(dUp, "On for %lu min", (unsigned long)up);
-  else if (up < 48 * 60) lv_label_set_text_fmt(dUp, "On for %lu h %lu min", (unsigned long)(up / 60), (unsigned long)(up % 60));
-  else lv_label_set_text_fmt(dUp, "On for %lu days", (unsigned long)(up / 1440));
+  char on[24];
+  if (up < 60) snprintf(on, sizeof on, "on %lu min", (unsigned long)up);
+  else if (up < 48 * 60) snprintf(on, sizeof on, "on %lu h", (unsigned long)(up / 60));
+  else snprintf(on, sizeof on, "on %lu days", (unsigned long)(up / 1440));
+  if (!rssi) lv_label_set_text_fmt(dWifi, "Wi-Fi: %s", why.empty() ? "not connected" : why.c_str());
+  else lv_label_set_text_fmt(dWifi, "Wi-Fi %s (%d dBm), %s", rssi > -60 ? "good" : rssi > -72 ? "fair" : "weak", rssi, on);
 }
 
 // ---- Connection: Wi-Fi -> internet -> GX device -> MQTT -> data ---------------------

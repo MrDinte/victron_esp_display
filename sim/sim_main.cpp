@@ -113,6 +113,7 @@ void setPalette(uint8_t p) { S.palette = p; }
 void setDimAfter(uint8_t m) { S.dimAfterMin = m; }
 void setSleepAfter(uint8_t m) { S.sleepAfterMin = m; }
 void setHomeStyle(uint8_t m) { S.homeStyle = m % HOME_STYLES; }
+void setFlip(bool on) { S.flip = on; }
 void setTheme(uint8_t t) { S.theme = t; }
 void setBrightness(uint8_t b) { S.brightness = b; }
 int wifiRssi() { return -58; }
