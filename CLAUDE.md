@@ -311,8 +311,12 @@ VE.Direct MPPTs send no temperature; `Dc/0/Temperature` (a few VE.Can models, ba
 today's maxW/maxPvV/minBattV/maxBattV, minutes in bulk/absorption/float (`History/Daily/0/TimeIn*`, assumed minutes,
 not confirmed), totalKWh (`Yield/User`), trackers + `Pv/<n>/V|P`, `pvInverter` (no page). 18 more TOPICS; store 640.
 7"/4.3": tap a row on Solar (chevron) -> `buildCharger()` in ui_pages.cpp, a cover over the Solar tile (`chargerClose()`
-when leaving the page). Knob/4": Solar page tap -> 14 days -> tap a charger row -> `buildCharger()` in ui_round.cpp
-(Back returns to the 14 days; knob turn closes). Sim: `SIM_CHARGER=<n>`, `SIM_MPPTERR=<n>`, `SIM_TRACKERS=1`.
+when leaving the page). Knob/4" (0.7.5; owner, 2026-12-18: "pressing the txt is very hard", "something similar to the
+battery page ... like battery 1 & 2"): the Solar page's big "Chargers" button (`sHintBtn`; straight to the 14 days when
+there are only PV inverters) opens `buildChargers()`, the chargers side by side like Batteries (an outline box with the
+panel symbol, solar colour while making power; owner: no fill/highlight; tap -> `buildCharger()`), with a "Last 14 days" button -> `buildSolarDays()` (its charger key
+rows are big buttons too). Overlays stack: chargers < 14 days < charger page; Back returns one level, knob turn closes all.
+Sim: `SIM_CHARGERS=1`. Sim: `SIM_CHARGER=<n>`, `SIM_MPPTERR=<n>`, `SIM_TRACKERS=1`.
 Not confirmed on hardware.
 
 ## Time to full (0.6.7)

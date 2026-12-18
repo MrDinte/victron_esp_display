@@ -366,7 +366,9 @@ int main(int argc, char** argv) {
     void simOpenPack(int n);
     if (getenv("SIM_PACK")) simOpenPack(atoi(getenv("SIM_PACK")));
     void simSolarDays();
-    if (getenv("SIM_SOLARDAYS")) simSolarDays();  // solar's last 14 days open (knob, 4")
+    if (getenv("SIM_SOLARDAYS")) simSolarDays();
+    void simChargers();
+    if (getenv("SIM_CHARGERS")) simChargers();  // the chargers side by side (knob, 4")  // solar's last 14 days open (knob, 4")
 #endif
     void simCharger(int n);
     if (getenv("SIM_CHARGER")) simCharger(atoi(getenv("SIM_CHARGER")));  // charger n's own page open
