@@ -345,8 +345,13 @@ int main(int argc, char** argv) {
   ui::create();
   for (int i = 0; i < 60; i++) fakeMs += 33, lv_tick_inc(33), lv_timer_handler();
   if (argc > 2) {
-#if defined(GC_KNOB18) || defined(GC_40)
+#if defined(GC_KNOB18)
+    const char* pages[] = {"now", "battery", "batteries", "solar", "ac", "sensors", "today", "settings", "screen", "connection"};  // no Controls
+#endif
+#if defined(GC_40)
     const char* pages[] = {"now", "controls", "battery", "batteries", "solar", "ac", "sensors", "today", "settings", "screen", "connection"};
+#endif
+#if defined(GC_KNOB18) || defined(GC_40)
     void simTanks();
     if (!strcmp(argv[2], "tanks")) simTanks(), argv[2] = (char*)"sensors";  // tanks are a view of the Sensors page
     // Batteries page: SIM_PACKS=<1..4> packs, SIM_PACKALARM=<1 warning, 2 protection> on the last one,

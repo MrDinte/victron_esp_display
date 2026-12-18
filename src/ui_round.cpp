@@ -28,12 +28,23 @@ static constexpr int S = 360;  // the pages' size in design pixels (the knob's s
 static constexpr int C = S / 2;            // centre
 // Tanks and temperatures share one page (P_SENS) with a "Temps | Tanks" switch at the top (owner, 2026-12-17: "remove
 // the duplicate sensor page off the round knob screen": as two pages the knob stopped twice on the same switch).
+#ifdef GC_KNOB18
+// The knob has no Controls page (owner, 2026-12-18: "remove the controls tab ... I don't need relay control on this
+// device"): its brightness, theme, colours and Wi-Fi are on Settings and This screen. P_CTRL stays as a name, but no
+// tile is made for it (TILES), and Now has only the Settings shortcut.
+enum { P_NOW, P_BATT, P_PACKS, P_SOLAR, P_AC, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, P_CTRL, PAGES };
+static constexpr bool HAS_CONTROLS = false;
+static constexpr int TILES = P_CTRL;
+#else
 enum { P_NOW, P_CTRL, P_BATT, P_PACKS, P_SOLAR, P_AC, P_SENS, P_TODAY, P_SET, P_SCREEN, P_CONN, PAGES };
+static constexpr bool HAS_CONTROLS = true;
+static constexpr int TILES = PAGES;
+#endif
 // Two rounds of pages: Now..Today, and Settings, This screen, Connection. The knob, the side arrows and
 // swipes stay in the round you're in; Settings is opened with the cog, and Home leaves it (owner,
 // 2026-12-15: "hide settings page from the swipes just accessible from the settings cog").
 static int roundLo(int p) { return p < P_SET ? P_NOW : P_SET; }
-static int roundHi(int p) { return p < P_SET ? P_SET - 1 : PAGES - 1; }
+static int roundHi(int p) { return p < P_SET ? P_SET - 1 : TILES - 1; }
 
 static const char* DASH = "-";                 // built-in fonts
 static const char* BIG_DASH = "\xE2\x80\x93";  // en dash, only in the eh_num_* fonts
@@ -274,14 +285,14 @@ static void roundNow(lv_obj_t* t) {
     return b;
   };
   const int gap = HOME_BOXES ? 54 : 29;
-  shortcut(-gap, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
+  if (HAS_CONTROLS) shortcut(-gap, LV_SYMBOL_POWER, [](lv_event_t*) { goPage(P_CTRL); });
   // switch the whole Home page between the round gauges and the boxes
   if (HOME_BOXES)
     shortcut(0, LV_SYMBOL_SHUFFLE, [](lv_event_t*) {
       net::setHomeStyle((uint8_t)((net::settings().homeStyle + 1) % HOME_STYLES));
       update();
     });
-  lv_obj_t* setBtn = shortcut(gap, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
+  lv_obj_t* setBtn = shortcut(HAS_CONTROLS ? gap : 0, LV_SYMBOL_SETTINGS, [](lv_event_t*) { goPage(P_SET); });
   // red dot on the Settings shortcut while a newer firmware version is available
   lv_obj_add_flag(setBtn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_pad_all(setBtn, 0, 0);
@@ -1384,6 +1395,7 @@ static void roundControls(lv_obj_t* t) {
 }
 
 static void updateControls(const Live& l, const Settings& s, bool ok) {
+  if (!HAS_CONTROLS) return;
   const int n = ok ? l.nSwitches : 0;
   for (int i = 0; i < MAX_SWITCHES; i++) {
     show(qRow[i], i < n);
@@ -2079,8 +2091,8 @@ void create() {
   lv_obj_set_size(tiles, S, S);
   lv_obj_set_style_bg_opa(tiles, LV_OPA_TRANSP, 0);
   lv_obj_set_scrollbar_mode(tiles, LV_SCROLLBAR_MODE_OFF);
-  lv_obj_t* t[PAGES];
-  for (int i = 0; i < PAGES; i++) {
+  lv_obj_t* t[PAGES] = {};
+  for (int i = 0; i < TILES; i++) {
     const lv_dir_t dir = i == roundLo(i) ? (lv_dir_t)LV_DIR_RIGHT : i == roundHi(i) ? (lv_dir_t)LV_DIR_LEFT : (lv_dir_t)(LV_DIR_LEFT | LV_DIR_RIGHT);
     t[i] = lv_tileview_add_tile(tiles, i, 0, dir);
     lv_obj_set_scrollbar_mode(t[i], LV_SCROLLBAR_MODE_OFF);
@@ -2088,7 +2100,7 @@ void create() {
   }
   lv_obj_add_event_cb(tiles, onScroll, LV_EVENT_VALUE_CHANGED, nullptr);
   roundNow(t[P_NOW]);
-  roundControls(t[P_CTRL]);
+  if (HAS_CONTROLS) roundControls(t[P_CTRL]);
   roundBattery(t[P_BATT]);
   roundPacks(t[P_PACKS]);
   roundSolar(t[P_SOLAR]);
