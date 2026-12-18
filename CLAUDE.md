@@ -323,6 +323,15 @@ rows are big buttons too). Overlays stack: chargers < 14 days < charger page; Ba
 Sim: `SIM_CHARGERS=1`. Sim: `SIM_CHARGER=<n>`, `SIM_MPPTERR=<n>`, `SIM_TRACKERS=1`.
 Not confirmed on hardware.
 
+## Upside down, knob without Controls (0.7.6)
+
+Owner (2026-12-18): "flip screen on knob if I want charger coming out the top". Setting `flip` (NVS `flip`): main.cpp
+turns every flushed block 180 degrees (pixels reversed, area mirrored) and mirrors touches, so it works on every board
+(not confirmed on hardware; the sim doesn't go through main.cpp's flush). The knob turns the same way. Pill "Upside
+down" on the knob/4" This screen page (Wi-Fi and uptime now share the bottom line), tick box on the phone page (all).
+Owner: "remove the controls tab ... I don't need relay control on this device": on the knob (`GC_KNOB18`) the enum puts
+P_CTRL last and no tile is made for it (`TILES`, `HAS_CONTROLS`); Now has only the cog. The 4" keeps Controls.
+
 ## Time to full (0.6.7)
 
 Owner (2026-12-15): "On Home Screen can you add in countdown to full estimate time based of battery size".
@@ -589,7 +598,7 @@ Everything known at the end of session 1 that the code alone doesn't make obviou
   Pills: Colours (cycles), Theme, Dim, Restart. Reset all: hold for 5 s.
 
 ### Knob UI (360×360 round; `ui_round.cpp`)
-- 11 pages (0.7.4): Now, Controls, Battery, Batteries, Solar, AC input, Sensors (Temps | Tanks), Today, Settings, This
+- 10 pages on the knob (0.7.6, no Controls; the 4" has 11): Now, Controls (4" only), Battery, Batteries, Solar, AC input, Sensors (Temps | Tanks), Today, Settings, This
   screen, Connection. The knob turns round and round through them; swiping works too. Since 0.4.1 (owner:
   "slow down the page scrolling its way too fast") one page per turn, at most one every 350 ms
   (`KNOB_GAP_MS`); the Wi-Fi list scrolls one row per turn.
