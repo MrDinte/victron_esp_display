@@ -82,7 +82,8 @@ with a JSON feed at `/api/live` for scripts or Home Assistant.
 
 ## Bluetooth batteries: the battery bridge
 
-WattCycle batteries only talk Bluetooth, and the Cerbo can't read them. The **battery bridge** is a
+WattCycle batteries, and batteries with a JBD Bluetooth BMS (Roamer, Xiaoxiang and many more), only talk
+Bluetooth, and the Cerbo can't read them. The **battery bridge** is a
 small ESP32-S3 board (no screen) that sits near the batteries, reads their BMS over Bluetooth and
 passes everything to the GX device. From then on the batteries are on the Cerbo, in VRM (with graphs)
 and on every VicTouch screen, which gets a **Batteries** page with each battery, its charge and its cells.
@@ -121,7 +122,7 @@ with an external antenna reaches further), a USB cable, and a computer with Chro
    isn't found: hold **BOOT**, tap **RST**, let go and try again (or try the board's other USB port).
 3. **Set it up from your phone.** Join the Wi-Fi **VicTouch-Bridge**. Enter your Wi-Fi, the GX
    device's IP address (and the GX password if you use one) and how many batteries you have. Save.
-4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle batteries and
+4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle or JBD (Roamer) batteries and
    remembers them, so a neighbour's batteries are never read by mistake. You can also paste the
    batteries' Bluetooth addresses on the bridge's page.
 5. **On the Cerbo** they appear as **WattCycle 1**, **WattCycle 2** and **WattCycle bank** (the
@@ -131,8 +132,10 @@ with an external antenna reaches further), a USB cable, and a computer with Chro
 
 Good to know:
 
-- **The WattCycle phone app** can't connect while the bridge is reading a battery (a battery
-  takes one Bluetooth connection at a time). Press **Let the WattCycle app connect (10 min)** on the
+- **JBD batteries** (Roamer etc.) show on the Cerbo as **Roamer 1** / **JBD 1**, mixed with WattCycles
+  if you have both, and **Battery bank** for them together.
+- **The battery's phone app** (WattCycle, Roamer) can't connect while the bridge is reading it (a battery
+  takes one Bluetooth connection at a time). Press **Let the battery app connect (10 min)** on the
   bridge's page first.
 - **Bluetooth thermometers** (Inkbird IBS-TH/IBS-TH2, Govee H5072/H5074/H5075/H5100-H5105/H5174/H5177/H5179):
   the bridge passes these on too, up to 6. Tick them on the bridge's page, name them and Save; they

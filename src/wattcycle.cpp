@@ -1,15 +1,18 @@
-// Reads WattCycle batteries over Bluetooth (see wattcycle.h). NimBLE host, central role.
+// Reads WattCycle and JBD batteries over Bluetooth (see wattcycle.h). NimBLE host, central role.
 //
-// Per battery: connect -> bigger MTU -> find FFF1 (notify), FFF2 (write) and FFFA (auth) ->
+// WattCycle, per battery: connect -> bigger MTU -> find FFF1 (notify), FFF2 (write) and FFFA (auth) ->
 // turn on notifications -> write "HiLink" to FFFA -> find out whether it wants frames starting
 // 0x7E or 0x1E (ask for the product info with each) -> every 5 s ask for the analog values
 // (cells, temperatures, current, voltage, capacity, SOC), every 30 s the warnings.
+// JBD (Roamer etc., jbd_proto.h): find FF01 (notify) and FF02 (write), turn on notifications, ask for
+// the BMS's name once, then every 5 s the basic info (0x03) and the cell voltages (0x04).
 #include "wattcycle.h"
 
 #include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <strings.h>
 
 #include "compat.h"
 #include "esp_log.h"
@@ -18,6 +21,7 @@
 #include "freertos/task.h"
 #include "thermo.h"
 #include "host/ble_hs.h"
+#include "jbd_proto.h"
 #include "host/util/util.h"
 #include "net.h"
 #include "nimble/nimble_port.h"
@@ -45,7 +49,11 @@ struct Slot {
   uint16_t conn = BLE_HS_CONN_HANDLE_NONE;
   bool connecting = false, ready = false;
   uint16_t hNotify = 0, hWrite = 0, hAuth = 0, hCccd = 0, nextDef = 0xFFFF;
-  uint8_t head = 0;           // 0x7E or 0x1E once known
+  uint16_t jNotify = 0, jWrite = 0;  // JBD's FF01 / FF02
+  uint16_t defs[32] = {};     // every characteristic's declaration handle
+  int nDefs = 0;
+  Kind kind = Kind::Unknown;  // found from the characteristics once connected
+  uint8_t head = 0;           // WattCycle: 0x7E or 0x1E once known
   uint32_t retryAt = 0, readyAt = 0, lastPoll = 0;
   int polls = 0, fails = 0, connFails = 0;
   bool haveProduct = false;
@@ -63,6 +71,14 @@ static int nSlots = 0;
 static std::string slotsFor;  // the packAddrs the slots were made from
 static std::vector<Seen> seen;
 static std::vector<ble_addr_t> seenAddr;
+
+const char* kindName(Kind k, const char* name) {
+  if (k == Kind::WattCycle) return "WattCycle";
+  if (k != Kind::Jbd) return "battery";
+  for (const char* p = name; p && *p; p++)
+    if (!strncasecmp(p, "roamer", 6)) return "Roamer";
+  return "JBD";
+}
 static uint8_t ownAddrType = 0;
 static volatile bool synced = false;
 static volatile bool scanning = false;
@@ -140,7 +156,7 @@ static int onWritten(uint16_t conn, const struct ble_gatt_error* err, struct ble
   }
   // notifications are on: say hello
   static const uint8_t HILINK[] = {'H', 'i', 'L', 'i', 'n', 'k'};
-  if (s->hAuth) ble_gattc_write_no_rsp_flat(conn, s->hAuth, HILINK, sizeof HILINK);
+  if (s->kind == Kind::WattCycle && s->hAuth) ble_gattc_write_no_rsp_flat(conn, s->hAuth, HILINK, sizeof HILINK);
   s->readyAt = millis() + 500;
   s->ready = true;
   setLink(*s, Link::Connected);
@@ -173,13 +189,31 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     if (u == 0xFFF1) s->hNotify = chr->val_handle;
     else if (u == 0xFFF2) s->hWrite = chr->val_handle;
     else if (u == 0xFFFA) s->hAuth = chr->val_handle;
-    if (s->hNotify && chr->def_handle > s->hNotify && chr->def_handle - 1 < s->nextDef) s->nextDef = chr->def_handle - 1;
+    else if (u == 0xFF01) s->jNotify = chr->val_handle;
+    else if (u == 0xFF02) s->jWrite = chr->val_handle;
+    if (s->nDefs < 32) s->defs[s->nDefs++] = chr->def_handle;
     return 0;
+  }
+  if (err->status == BLE_HS_EDONE && !(s->hNotify && s->hWrite) && s->jNotify && s->jWrite) {
+    // a JBD BMS: FF01 / FF02, no hello
+    s->kind = Kind::Jbd;
+    s->hNotify = s->jNotify;
+    s->hWrite = s->jWrite;
+    s->hAuth = 0;
+  } else if (s->hNotify && s->hWrite) {
+    s->kind = Kind::WattCycle;
   }
   if (err->status != BLE_HS_EDONE || !s->hNotify || !s->hWrite) {
-    dropConnection(*s, "This doesn't look like a WattCycle battery (no FFF1/FFF2).");
+    dropConnection(*s, "This doesn't look like a WattCycle or JBD battery (no FFF1/FFF2 or FF01/FF02).");
     return 0;
   }
+  {
+    std::lock_guard<std::mutex> g(lock);
+    s->pub.kind = s->kind;
+  }
+  // the notify characteristic's descriptors run up to the next characteristic
+  for (int i = 0; i < s->nDefs; i++)
+    if (s->defs[i] > s->hNotify && s->defs[i] - 1 < s->nextDef) s->nextDef = s->defs[i] - 1;
   if (ble_gattc_disc_all_dscs(conn, s->hNotify, s->nextDef, onDsc, nullptr)) dropConnection(*s, "Bluetooth trouble while setting up.");
   return 0;
 }
@@ -192,9 +226,10 @@ static int onMtu(uint16_t conn, const struct ble_gatt_error*, uint16_t, void*) {
 
 static void onNotify(Slot& s, const uint8_t* d, size_t n) {
   std::lock_guard<std::mutex> g(lock);
+  const bool jbdFrames = s.kind == Kind::Jbd;
   if (s.rxLen == 0) {
     // an answer starts with its head byte; skip anything else
-    while (n && d[0] != 0x7E && d[0] != 0x1E) d++, n--;
+    while (n && (jbdFrames ? d[0] != 0xDD : d[0] != 0x7E && d[0] != 0x1E)) d++, n--;
     if (!n) return;
   }
   if (s.rxLen + n > sizeof s.rx) {
@@ -203,8 +238,8 @@ static void onNotify(Slot& s, const uint8_t* d, size_t n) {
   }
   memcpy(s.rx + s.rxLen, d, n);
   s.rxLen += n;
-  if (s.rxLen < 8) return;
-  const size_t want = frameLength(s.rx, s.rxLen);
+  if (s.rxLen < (jbdFrames ? 4u : 8u)) return;
+  const size_t want = jbdFrames ? jbd::frameLength(s.rx, s.rxLen) : frameLength(s.rx, s.rxLen);
   if (!want || want > sizeof s.rx) {
     s.rxLen = 0;
     return;
@@ -226,11 +261,15 @@ static int onGap(struct ble_gap_event* ev, void* arg) {
         s->connFails++;
         s->retryAt = millis() + std::min(60000u, 5000u * s->connFails);
         setLink(*s, Link::Looking);
-        setProblem(*s, "Can't connect. Is it in range? Is the WattCycle app open on a phone (it takes one connection at a time)?");
+        setProblem(*s, "Can't connect. Is it in range? Is the battery's app open on a phone (it takes one connection at a time)?");
         return 0;
       }
       s->conn = ev->connect.conn_handle;
       s->hNotify = s->hWrite = s->hAuth = s->hCccd = 0;
+      s->jNotify = s->jWrite = 0;
+      s->nDefs = 0;
+      s->kind = Kind::Unknown;
+      s->haveProduct = false;
       s->nextDef = 0xFFFF;
       s->ready = false;
       s->head = 0;
@@ -272,16 +311,31 @@ static int onScan(struct ble_gap_event* ev, void*) {
   addrStr(ev->disc.addr, a);
   thermo::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
   struct ble_hs_adv_fields f;
-  if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) || !f.name || !f.name_len) return 0;
-  char name[24];
-  snprintf(name, sizeof name, "%.*s", (int)std::min<int>(f.name_len, sizeof name - 1), (const char*)f.name);
-  if (strncmp(name, "XDZN", 4) && strncmp(name, "WT", 2)) return 0;
+  if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data)) return 0;
+  bool ff00 = false;  // JBD's service
+  for (int i = 0; i < f.num_uuids16; i++) ff00 = ff00 || f.uuids16[i].value == 0xFF00;
+  char name[24] = "";
+  if (f.name && f.name_len) snprintf(name, sizeof name, "%.*s", (int)std::min<int>(f.name_len, sizeof name - 1), (const char*)f.name);
+  Kind kind = Kind::Unknown;
+  if (!strncmp(name, "XDZN", 4) || !strncmp(name, "WT", 2)) kind = Kind::WattCycle;
+  else if (ff00 || ((name[0] == 'S' || name[0] == 'D') && name[1] == 'P' && name[2] >= '0' && name[2] <= '9') || !strncasecmp(name, "JBD", 3) ||
+           !strncasecmp(name, "xiaoxiang", 9) || !strncasecmp(name, "roamer", 6))
+    kind = Kind::Jbd;
   std::lock_guard<std::mutex> g(lock);
+  if (kind == Kind::Unknown) {
+    // not one of ours by the advert, but keep a saved battery's address up to date (the name can come in
+    // a packet of its own)
+    for (int i = 0; i < nSlots; i++)
+      if (!strcmp(slots[i].pub.addr, a)) slots[i].addr = ev->disc.addr, slots[i].typeKnown = true, slots[i].pub.rssi = ev->disc.rssi;
+    return 0;
+  }
+  if (!name[0]) snprintf(name, sizeof name, "%s", kind == Kind::Jbd ? "JBD BMS" : "WattCycle");
   bool found = false;
   for (size_t i = 0; i < seen.size(); i++)
     if (!strcmp(seen[i].addr, a)) {
       seen[i].rssi = ev->disc.rssi;
-      snprintf(seen[i].name, sizeof seen[i].name, "%s", name);
+      seen[i].kind = kind;
+      if (f.name_len || !seen[i].name[0]) snprintf(seen[i].name, sizeof seen[i].name, "%s", name);
       seenAddr[i] = ev->disc.addr;
       found = true;
     }
@@ -290,6 +344,7 @@ static int onScan(struct ble_gap_event* ev, void*) {
     snprintf(n.addr, sizeof n.addr, "%s", a);
     snprintf(n.name, sizeof n.name, "%s", name);
     n.rssi = ev->disc.rssi;
+    n.kind = kind;
     seen.push_back(n);
     seenAddr.push_back(ev->disc.addr);
   }
@@ -298,7 +353,8 @@ static int onScan(struct ble_gap_event* ev, void*) {
       slots[i].addr = ev->disc.addr;
       slots[i].typeKnown = true;
       slots[i].pub.rssi = ev->disc.rssi;
-      snprintf(slots[i].pub.name, sizeof slots[i].pub.name, "%s", name);
+      if (f.name_len || !slots[i].pub.name[0]) snprintf(slots[i].pub.name, sizeof slots[i].pub.name, "%s", name);
+      if (slots[i].pub.kind == Kind::Unknown) slots[i].pub.kind = kind;
     }
   return 0;
 }
@@ -317,16 +373,14 @@ static void startScan() {
 
 // ---- asking for readings --------------------------------------------------------------------
 /** Sends a read and waits for the whole answer. */
-static bool ask(Slot& s, uint8_t head, uint16_t dp, uint8_t* out, size_t& len) {
+static bool send(Slot& s, const uint8_t* req, size_t reqLen, uint8_t* out, size_t& len) {
   {
     std::lock_guard<std::mutex> g(lock);
     s.rxLen = 0;
     s.frameLen = 0;
   }
   xSemaphoreTake(s.got, 0);
-  uint8_t req[11];
-  buildRead(head, dp, req);
-  if (ble_gattc_write_no_rsp_flat(s.conn, s.hWrite, req, sizeof req)) return false;
+  if (ble_gattc_write_no_rsp_flat(s.conn, s.hWrite, req, reqLen)) return false;
   if (xSemaphoreTake(s.got, pdMS_TO_TICKS(ANSWER_MS)) != pdTRUE) return false;
   std::lock_guard<std::mutex> g(lock);
   len = s.frameLen;
@@ -334,7 +388,65 @@ static bool ask(Slot& s, uint8_t head, uint16_t dp, uint8_t* out, size_t& len) {
   return len > 0;
 }
 
+static bool ask(Slot& s, uint8_t head, uint16_t dp, uint8_t* out, size_t& len) {
+  uint8_t req[11];
+  buildRead(head, dp, req);
+  return send(s, req, sizeof req, out, len);
+}
+
+/** A JBD BMS: asks for `cmd` and checks the answer. */
+static bool askJbd(Slot& s, uint8_t cmd, uint8_t* out, const uint8_t*& data, size_t& len) {
+  uint8_t req[7];
+  size_t n = 0, rl = jbd::buildRead(cmd, req);
+  uint8_t c;
+  return send(s, req, rl, out, n) && jbd::parseFrame(out, n, c, data, len) && c == cmd;
+}
+
+static void gotReading(Slot& s, const Reading& r) {
+  std::lock_guard<std::mutex> g(lock);
+  s.pub.r = r;
+  s.pub.updatedMs = millis();
+  s.pub.link = Link::Reading;
+  s.pub.problem[0] = 0;
+  s.fails = 0;
+  s.connFails = 0;
+}
+
+static void pollJbd(Slot& s) {
+  static uint8_t f[320];
+  const uint8_t* d;
+  size_t dl;
+  if (!s.haveProduct && askJbd(s, jbd::CMD_NAME, f, d, dl)) {
+    Product p;
+    jbd::parseName(d, dl, p);
+    std::lock_guard<std::mutex> g(lock);
+    s.pub.p = p;
+    s.haveProduct = true;
+    ESP_LOGI(TAG, "%s: JBD BMS %s", s.pub.addr, p.firmware);
+  }
+  Reading r;
+  Warnings w;
+  if (!askJbd(s, jbd::CMD_BASIC, f, d, dl) || !jbd::parseBasic(d, dl, r, w)) {
+    if (++s.fails >= 4) dropConnection(s, s.pub.updatedMs ? "It stopped answering; connecting again."
+                                                         : "Connected, but it doesn't answer. Is the BMS's phone app connected?");
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> g(lock);
+    for (int c = 0; c < MAX_CELLS; c++) r.cellV[c] = s.pub.r.cellV[c];  // kept until the cells' answer
+  }
+  if (askJbd(s, jbd::CMD_CELLS, f, d, dl)) jbd::parseCells(d, dl, r);
+  for (int c = r.cells; c < MAX_CELLS; c++) r.cellV[c] = NAN;
+  gotReading(s, r);
+  std::lock_guard<std::mutex> g(lock);
+  s.pub.w = w;
+}
+
 static void poll(Slot& s) {
+  if (s.kind == Kind::Jbd) {
+    pollJbd(s);
+    return;
+  }
   static uint8_t f[320];
   size_t n = 0;
   uint16_t dp;
@@ -362,15 +474,7 @@ static void poll(Slot& s) {
   }
   if (ask(s, s.head, DP_ANALOG, f, n) && parseFrame(f, n, dp, d, dl) && dp == DP_ANALOG) {
     Reading r;
-    if (parseAnalog(d, dl, r)) {
-      std::lock_guard<std::mutex> g(lock);
-      s.pub.r = r;
-      s.pub.updatedMs = millis();
-      s.pub.link = Link::Reading;
-      s.pub.problem[0] = 0;
-      s.fails = 0;
-      s.connFails = 0;
-    }
+    if (parseAnalog(d, dl, r)) gotReading(s, r);
   } else if (++s.fails >= 4) {
     dropConnection(s, "It stopped answering; connecting again.");
     return;
@@ -413,13 +517,14 @@ static void syncSlots(const std::string& addrs) {
         s.typeKnown = true;
         s.pub.rssi = seen[k].rssi;
         snprintf(s.pub.name, sizeof s.pub.name, "%s", seen[k].name);
+        s.pub.kind = seen[k].kind;
       }
     snprintf(s.pub.problem, sizeof s.pub.problem, "Looking for it...");
     nSlots++;
   }
 }
 
-/** Fewer batteries saved than wanted: save the strongest WattCycles heard that aren't saved yet. */
+/** Fewer batteries saved than wanted: save the strongest batteries heard that aren't saved yet. */
 static void adoptNearby(const Settings& st) {
   std::vector<std::string> have = splitAddrs(st.packAddrs);
   if ((int)have.size() >= st.packCount) return;

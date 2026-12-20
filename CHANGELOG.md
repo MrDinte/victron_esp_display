@@ -2,6 +2,16 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.7 (2026-12-20)
+
+**Battery bridge: JBD batteries (Roamer and others).** The bridge now reads batteries with a JBD
+(Jiabaida / Xiaoxiang) Bluetooth BMS as well as WattCycles, and can mix the two. It finds them by itself
+(names starting SP or DP and a number, JBD, xiaoxiang or Roamer, or the JBD Bluetooth service) and
+reads voltage, current, charge, capacity, cycles, temperatures, each cell, balancing and the protection
+alarms every 5 seconds. On the Cerbo they show as **Roamer 1** (or **JBD 1**). Like a WattCycle, a JBD
+battery takes one Bluetooth connection at a time: **Let the battery app connect (10 min)** on the
+bridge's page frees it for the phone app. Not tried on a real Roamer battery yet. The screens don't change.
+
 ## 0.7.6 (2026-12-18)
 
 **Upside down**, for a knob with its cable coming out the top: the picture and touch turn round. A button on the
