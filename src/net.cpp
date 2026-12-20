@@ -402,15 +402,16 @@ static std::string batteriesStatus() {
   std::lock_guard<std::mutex> g(psLock);
   const int n = wattcycle::packs(ps, wattcycle::MAX_PACKS);
   std::string h;
-  if (!n) h += "<p class=help>No batteries chosen yet: looking for WattCycle batteries nearby...</p>";
+  if (!n) h += "<p class=help>No batteries chosen yet: looking for WattCycle and JBD (Roamer) batteries nearby...</p>";
   if (wattcycle::pausedMs())
     h += "<p class=help>Letting go of the batteries for another " + std::to_string((wattcycle::pausedMs() + 59999) / 60000) +
-         " min, so the WattCycle app can connect.</p>";
+         " min, so the battery's phone app can connect.</p>";
   for (int i = 0; i < n; i++) {
     const wattcycle::PackState& p = ps[i];
     const wattcycle::Reading& r = p.r;
     const bool fresh = p.updatedMs && millis() - p.updatedMs < wattcycle::STALE_MS;
-    h += "<h3 style='margin:14px 0 4px'>Battery " + std::to_string(i + 1) + " <small style='font-weight:400;color:#8a93a6'>" + esc(p.name[0] ? p.name : "") + " " +
+    h += "<h3 style='margin:14px 0 4px'>Battery " + std::to_string(i + 1) + " <small style='font-weight:400'>" +
+         (p.kind == wattcycle::Kind::Unknown ? std::string() : wattcycle::kindName(p.kind, p.name)) + "</small> <small style='font-weight:400;color:#8a93a6'>" + esc(p.name[0] ? p.name : "") + " " +
          p.addr + (p.rssi ? " (" + std::to_string(p.rssi) + " dBm)" : std::string()) + "</small></h3>";
     if (!fresh) {
       h += "<p class=help>" + esc(p.problem[0] ? p.problem : "No reading yet.") + "</p>";
@@ -422,8 +423,8 @@ static std::string batteriesStatus() {
     std::string cells;
     for (int c = 0; c < r.cells; c++) cells += (c ? " " : "") + fmt("%.3f", r.cellV[c]) + ((p.w.balancing >> c & 1) ? "*" : "");
     h += "<div class=kv><span>Cells (V)</span><b>" + cells + "</b></div>";
-    std::string t = "BMS " + fmt("%.1f", r.mosC) + ", board " + fmt("%.1f", r.pcbC);
-    for (int c = 0; c < r.nCellTemps; c++) t += ", cells " + fmt("%.1f", r.cellC[c]);
+    std::string t = r.mosC == r.mosC || r.pcbC == r.pcbC ? "BMS " + fmt("%.1f", r.mosC) + ", board " + fmt("%.1f", r.pcbC) : std::string();
+    for (int c = 0; c < r.nCellTemps; c++) t += (t.empty() ? "cells " : ", cells ") + fmt("%.1f", r.cellC[c]);
     h += "<div class=kv><span>Temperatures (C)</span><b>" + t + "</b></div>";
     h += "<div class=kv><span>Cycles, health</span><b>" + (r.cycles >= 0 ? std::to_string(r.cycles) : std::string("-")) + ", " + fmt("%.0f %%", r.soh) + "</b></div>";
     if (p.w.have)
@@ -432,26 +433,26 @@ static std::string batteriesStatus() {
             : p.w.warn1 || p.w.warn2 ? "warning (" + fmt("%.0f", p.w.warn1) + "/" + fmt("%.0f", p.w.warn2) + ")"
                                      : std::string("all good")) +
            "</b></div>";
-    if (p.p.firmware[0]) h += "<div class=kv><span>BMS firmware</span><b>" + esc(p.p.firmware) + (p.p.serial[0] ? ", serial " + esc(p.p.serial) : "") + "</b></div>";
+    if (p.p.firmware[0]) h += std::string("<div class=kv><span>") + (p.kind == wattcycle::Kind::Jbd ? "BMS" : "BMS firmware") + "</span><b>" + esc(p.p.firmware) + (p.p.serial[0] ? ", serial " + esc(p.p.serial) : "") + "</b></div>";
   }
   return h;
 }
 
 static std::string batteriesCard(const Settings& s) {
-  std::string h = "<div class=card><h2>WattCycle batteries</h2><label for=npacks>How many batteries</label><select id=npacks name=npacks>";
+  std::string h = "<div class=card><h2>Batteries (WattCycle, JBD / Roamer)</h2><label for=npacks>How many batteries</label><select id=npacks name=npacks>";
   for (int i = 1; i <= wattcycle::MAX_PACKS; i++) h += "<option value=" + std::to_string(i) + (s.packCount == i ? " selected" : "") + ">" + std::to_string(i) + "</option>";
   h += "</select><label for=packs>Their Bluetooth addresses (in order)</label><input id=packs name=packs autocomplete=off autocapitalize=off "
        "placeholder='found by themselves' value='" + esc(s.packAddrs) +
-       "'><p class=help>Left empty, the bridge picks the strongest WattCycle batteries it hears and keeps to those. "
-       "Check they are yours (a neighbour's could be nearby): the numbers are on the WattCycle app's battery page. "
+       "'><p class=help>Left empty, the bridge picks the strongest WattCycle or JBD (Roamer, Xiaoxiang) batteries it hears and keeps to those. "
+       "Check they are yours (a neighbour's could be nearby): the numbers are in the battery app (WattCycle: the battery's page). "
        "Separate them with commas; clear the box and Save to look again.</p>";
   const std::vector<wattcycle::Seen> near = wattcycle::nearby();
   if (!near.empty()) {
     h += "<p class=help>Heard nearby:</p>";
-    for (const auto& x : near) h += "<div class=kv><span>" + esc(x.name) + "</span><b>" + x.addr + " (" + std::to_string(x.rssi) + " dBm)</b></div>";
+    for (const auto& x : near) h += "<div class=kv><span>" + esc(x.name) + " <small>(" + wattcycle::kindName(x.kind, x.name) + ")</small></span><b>" + x.addr + " (" + std::to_string(x.rssi) + " dBm)</b></div>";
   }
-  h += "<button type=button class=sec id=bpause>Let the WattCycle app connect (10 min)</button>"
-       "<p class=help>A WattCycle battery takes one Bluetooth connection at a time. While the bridge is reading it, the phone app can't connect.</p></div>";
+  h += "<button type=button class=sec id=bpause>Let the battery app connect (10 min)</button>"
+       "<p class=help>A battery takes one Bluetooth connection at a time. While the bridge is reading it, the phone app (WattCycle, Roamer, Xiaoxiang) can't connect.</p></div>";
   return h;
 }
 
@@ -519,7 +520,7 @@ static std::string page(const std::string& message, bool good) {
   h += "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>VicTouch</title><style>";
   h += STYLE;
 #ifdef GC_BRIDGE
-  h += "</style></head><body><main><h1>VicTouch battery bridge</h1><p class=l>Reads WattCycle batteries over Bluetooth and sends them to the Victron GX device.</p>";
+  h += "</style></head><body><main><h1>VicTouch battery bridge</h1><p class=l>Reads WattCycle and JBD (Roamer) batteries over Bluetooth and sends them to the Victron GX device.</p>";
 #else
   h += "</style></head><body><main><h1>VicTouch</h1><p class=l>Settings for the Victron screen.</p>";
 #endif

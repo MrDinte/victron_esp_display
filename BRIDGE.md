@@ -1,7 +1,7 @@
 # Battery bridge: owner's guide
 
-The bridge is a small ESP32-S3 board in the caravan. It reads the WattCycle batteries and the
-Bluetooth thermometers and sends them to the Cerbo GX. From there they show in Venus OS, in VRM
+The bridge is a small ESP32-S3 board in the caravan. It reads the WattCycle batteries (and, since 0.7.7,
+batteries with a JBD BMS, e.g. Roamer) and the Bluetooth thermometers and sends them to the Cerbo GX. From there they show in Venus OS, in VRM
 (with graphs) and on every VicTouch screen.
 
 What the screens show once the batteries come through: see the pictures in the README
@@ -60,10 +60,23 @@ app like Fing) and open its IP address. `http://victouch-bridge` may work on som
 Also supported: Inkbird IBS-TH, and Govee H5072, H5074, H5075, H5100-H5105, H5174, H5177, H5179.
 Up to 6 thermometers.
 
-## WattCycle phone app
+## JBD batteries (Roamer and others, 0.7.7)
 
-A WattCycle battery takes one Bluetooth connection at a time. While the bridge reads it, the app
-can't connect: press **Let the WattCycle app connect (10 min)** on the bridge's page first.
+Batteries with a JBD (Jiabaida / Xiaoxiang) Bluetooth BMS are read too, mixed with WattCycles if you
+like (4 batteries at most). The bridge picks them up by name (SP04S..., DP04S..., JBD..., xiaoxiang...,
+Roamer...) or by the JBD Bluetooth service FF00, the same way as WattCycles: set **How many batteries**
+to the total, or paste the addresses. They show on the Cerbo as **Roamer 1** (when the battery's
+Bluetooth name says Roamer) or **JBD 1**; the two together as **Battery bank**. JBD batteries have no
+health figure and no BMS/board temperature, only their own temperature sensors.
+
+Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", paste its Bluetooth address
+(from the Roamer app, or a Bluetooth scanner app) into the addresses box. If it connects but says
+"doesn't look like a WattCycle or JBD battery", it's not a JBD BMS: tell Claude its name.
+
+## Battery phone apps
+
+A battery takes one Bluetooth connection at a time. While the bridge reads it, the WattCycle or
+Roamer app can't connect: press **Let the battery app connect (10 min)** on the bridge's page first.
 
 ## Cerbo side (once, already done)
 

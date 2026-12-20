@@ -1,4 +1,4 @@
-// VicTouch battery bridge: sends the WattCycle readings (wattcycle.cpp) to the GX device.
+// VicTouch battery bridge: sends the WattCycle / JBD readings (wattcycle.cpp) to the GX device.
 //
 // The GX needs the community driver dbus-mqtt-devices (freakent, MIT; installed with
 // docs/cerbo/install.sh). It turns MQTT clients into D-Bus devices:
@@ -314,7 +314,7 @@ static void sendPack(int k, const wattcycle::PackState& p, bool fresh) {
   const float x = fresh ? 1 : NAN;  // NAN * anything = null
   if (!named[k]) {
     char nm[24];
-    snprintf(nm, sizeof nm, "WattCycle %d", k);
+    snprintf(nm, sizeof nm, "%s %d", p.kind == wattcycle::Kind::Unknown ? "Battery" : wattcycle::kindName(p.kind, p.name), k);
     cJSON_AddStringToObject(v, "CustomName", nm);
     if (p.p.serial[0]) cJSON_AddStringToObject(v, "Serial", p.p.serial);
   }
@@ -374,7 +374,7 @@ static void sendPack(int k, const wattcycle::PackState& p, bool fresh) {
     const std::string topic = std::string("device/") + clientId + "/Proxy";
     if (esp_mqtt_client_publish(client, topic.c_str(), t, 0, 0, 0) >= 0) {
       counted();
-      named[k] = true;
+      named[k] = p.kind != wattcycle::Kind::Unknown;  // name it again once its kind is known
     }
     cJSON_free(t);
   }
@@ -391,7 +391,11 @@ static void sendBank(const wattcycle::PackState* ps, int n, bool allFresh) {
   cJSON_AddStringToObject(o, "topicPath", tp);
   cJSON* v = cJSON_AddObjectToObject(o, "values");
   const float x = allFresh ? 1 : NAN;
-  if (!named[0]) cJSON_AddStringToObject(v, "CustomName", "WattCycle bank");
+  if (!named[0]) {
+    bool allWc = true;
+    for (int i = 0; i < n; i++) allWc = allWc && ps[i].kind == wattcycle::Kind::WattCycle;
+    cJSON_AddStringToObject(v, "CustomName", allWc ? "WattCycle bank" : "Battery bank");
+  }
   float vs = 0, a = 0, rem = 0, full = 0, tMax = -99, cLo = 99, cHi = 0, socSum = 0;
   int cells = 0;
   Alarms al;
