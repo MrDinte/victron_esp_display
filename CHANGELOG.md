@@ -2,6 +2,13 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.8 (2026-12-21)
+
+**Battery bridge: battery size from the design capacity.** The Cerbo now gets each battery's design size (314 Ah
+for a WattCycle Smart Mini) as its installed capacity, not the figure its BMS has learnt, which can drift far off
+(one battery said 73.8 Ah). Ah left = the battery's charge % of that size. The bridge's page shows both. The charge %
+still comes from the battery: a battery whose gauge is off needs a full charge to put it right.
+
 ## 0.7.7 (2026-12-20)
 
 **Battery bridge: JBD batteries (Roamer and others).** The bridge now reads batteries with a JBD
