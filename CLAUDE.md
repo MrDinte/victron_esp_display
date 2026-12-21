@@ -114,6 +114,10 @@ the inverter/charger, loads, tanks and temperatures.
     open its own page (`buildPackDetail()`, an overlay over the pages, not one the knob turns through) with V/A/W, a row of
     upright cell bars, temperatures, cycles, health, BMS status. Back, Home or a knob turn/side arrow closes it. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
     `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>` (7"/4.3"), `SIM_PACK=<n>` (knob/4": pack n's page open).
+  - **Design capacity** (0.7.8; owner, 2026-12-21: battery 2 showed 73.8 Ah installed / 11.9 Ah left on the Cerbo while
+    battery 1 said 318.1 / 256.7 at the same cell voltage: its BMS's learnt full capacity drifted; "Just use the 314Ah design
+    capacity instead"). `sizeAh()` = designAh (fallback fullAh) -> InstalledCapacity; `leftAh()` = SOC x size -> Capacity,
+    ConsumedAmphours, TimeToGo, bank sums. Soc still from the BMS. Phone page shows "BMS has learnt" too.
   - **JBD BMS / Roamer** (0.7.7; owner, 2026-12-20: "add Jbd BMS support to battery bridge for roamer batteries").
     `jbd_proto.cpp` (portable, PC test `tools/test_jbd.cpp` in `tools/test_wattcycle.sh`, vector from JBD's protocol doc):
     service FF00, notify FF01, write FF02 (no response), no key. Read `DD A5 cmd 00 chk chk 77`; answer `DD cmd status len

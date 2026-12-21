@@ -302,6 +302,12 @@ static float cellTemp(const wattcycle::Reading& r) {
 }
 
 /** Sends one battery's values (or nulls when its reading is old). */
+/** The battery's size: its design capacity (e.g. 314 Ah), not the full capacity its BMS has learnt, which can
+ *  drift far off (owner, 2026-12-21: one 314 Ah WattCycle said 73.8 Ah). Falls back to the learnt one. */
+static float sizeAh(const wattcycle::Reading& r) { return r.designAh > 0 ? r.designAh : r.fullAh; }
+/** Ah left: the BMS's charge % of that size (its own Ah left belongs to the learnt capacity). */
+static float leftAh(const wattcycle::Reading& r) { return r.soc >= 0 && sizeAh(r) > 0 ? r.soc / 100 * sizeAh(r) : r.remainAh; }
+
 static void sendPack(int k, const wattcycle::PackState& p, bool fresh) {
   const int inst = instances[k];
   if (inst < 0 || !client) return;
@@ -324,10 +330,10 @@ static void sendPack(int k, const wattcycle::PackState& p, bool fresh) {
   num(v, "Dc/0/Current", r.amps * x, 1);
   num(v, "Dc/0/Power", r.volts * r.amps * x, 0);
   num(v, "Dc/0/Temperature", cellTemp(r) * x, 1);
-  num(v, "Capacity", r.remainAh * x, 1);
-  num(v, "InstalledCapacity", r.fullAh * x, 1);
-  num(v, "ConsumedAmphours", (r.remainAh - r.fullAh) * x, 1);
-  num(v, "TimeToGo", r.amps < -0.5f ? r.remainAh / -r.amps * 3600 * x : NAN, 0);
+  num(v, "Capacity", leftAh(r) * x, 1);
+  num(v, "InstalledCapacity", sizeAh(r) * x, 1);
+  num(v, "ConsumedAmphours", (leftAh(r) - sizeAh(r)) * x, 1);
+  num(v, "TimeToGo", r.amps < -0.5f ? leftAh(r) / -r.amps * 3600 * x : NAN, 0);
   num(v, "History/ChargeCycles", r.cycles >= 0 ? r.cycles * x : NAN, 0);
   num(v, "System/NrOfCellsPerBattery", r.cells, 0);
   num(v, "System/NrOfBatteries", 1, 0);
@@ -401,7 +407,7 @@ static void sendBank(const wattcycle::PackState* ps, int n, bool allFresh) {
   Alarms al;
   for (int i = 0; i < n; i++) {
     const wattcycle::Reading& r = ps[i].r;
-    vs += r.volts, a += r.amps, rem += r.remainAh, full += r.fullAh, socSum += r.soc;
+    vs += r.volts, a += r.amps, rem += leftAh(r), full += sizeAh(r), socSum += r.soc;
     tMax = std::max(tMax, cellTemp(r));
     cells = r.cells;
     for (int c = 0; c < r.cells; c++)

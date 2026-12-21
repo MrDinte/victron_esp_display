@@ -418,7 +418,9 @@ static std::string batteriesStatus() {
       if (!p.updatedMs) continue;
       h += "<p class=help>Last reading " + std::to_string((millis() - p.updatedMs) / 1000) + " s ago:</p>";
     }
-    h += "<div class=kv><span>Charge</span><b>" + fmt("%.0f %%", r.soc) + ", " + fmt("%.1f", r.remainAh) + " of " + fmt("%.0f Ah", r.fullAh) + "</b></div>";
+    h += "<div class=kv><span>Charge</span><b>" + fmt("%.0f %%", r.soc) + " of " + fmt("%.0f Ah", r.designAh > 0 ? r.designAh : r.fullAh) + "</b></div>";
+    // the BMS's own learnt figures (the Cerbo gets the design size; a learnt one can drift far off until a full charge)
+    h += "<div class=kv><span>BMS has learnt</span><b>" + fmt("%.1f", r.remainAh) + " of " + fmt("%.1f Ah", r.fullAh) + "</b></div>";
     h += "<div class=kv><span>Now</span><b>" + fmt("%.2f V", r.volts) + ", " + fmt("%+.1f A", r.amps) + ", " + fmt("%.0f W", r.volts * r.amps) + "</b></div>";
     std::string cells;
     for (int c = 0; c < r.cells; c++) cells += (c ? " " : "") + fmt("%.3f", r.cellV[c]) + ((p.w.balancing >> c & 1) ? "*" : "");
