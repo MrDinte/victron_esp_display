@@ -2,6 +2,15 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.9 (2026-12-22)
+
+**Battery bridge: AC charging times.** A new card on the bridge's page: "Only charge from AC between" two times
+(e.g. 10:00 until 15:00; past midnight works too), and "Charge anyway when the battery is below" a level (30 % unless
+changed). Outside those hours the bridge turns the MultiPlus's charge current down to 0. AC still runs the van and
+solar isn't touched. Untick and Save to go back to normal at once; switching the MultiPlus off and on also puts it
+back, because the change only lives in its working memory (like DVCC's own limit). It won't work while DVCC's
+"Limit charge current" is on: the page says so. Off unless you turn it on. The screens don't change.
+
 ## 0.7.8 (2026-12-21)
 
 **Battery bridge: battery size from the design capacity.** The Cerbo now gets each battery's design size (314 Ah

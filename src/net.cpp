@@ -178,6 +178,17 @@ static void load() {
   nvs_get_u8(h, "npacks", &S.packCount);
   if (S.packCount < 1 || S.packCount > 4) S.packCount = 2;
   S.thermometers = getStr(h, "gvs", "");
+  {
+    uint8_t on = 0;
+    nvs_get_u8(h, "chgon", &on);
+    S.chgSched = on;
+    nvs_get_u16(h, "chgfrom", &S.chgFrom);
+    nvs_get_u16(h, "chgto", &S.chgTo);
+    nvs_get_u8(h, "chgsoc", &S.chgMinSoc);
+    if (S.chgFrom >= 24 * 60) S.chgFrom = 10 * 60;
+    if (S.chgTo >= 24 * 60) S.chgTo = 15 * 60;
+    if (S.chgMinSoc > 90) S.chgMinSoc = 30;
+  }
   nvs_close(h);
 }
 
@@ -216,6 +227,10 @@ static void save() {
   nvs_set_str(h, "packs", S.packAddrs.c_str());
   nvs_set_u8(h, "npacks", S.packCount);
   nvs_set_str(h, "gvs", S.thermometers.c_str());
+  nvs_set_u8(h, "chgon", S.chgSched ? 1 : 0);
+  nvs_set_u16(h, "chgfrom", S.chgFrom);
+  nvs_set_u16(h, "chgto", S.chgTo);
+  nvs_set_u8(h, "chgsoc", S.chgMinSoc);
   nvs_commit(h);
   nvs_close(h);
   version = version + 1;
@@ -440,6 +455,35 @@ static std::string batteriesStatus() {
   return h;
 }
 
+/** AC charging times (charge_sched.h, bridge.cpp). */
+static std::string chargeCard(const Settings& s) {
+  char from[12], to[12];
+  snprintf(from, sizeof from, "%02u:%02u", s.chgFrom / 60, s.chgFrom % 60);
+  snprintf(to, sizeof to, "%02u:%02u", s.chgTo / 60, s.chgTo % 60);
+  std::string h = "<div class=card><h2>AC charging times</h2><input type=hidden name=chgcard value=1>"
+                  "<div class=chk><input type=checkbox id=chgon name=chgon";
+  h += s.chgSched ? " checked" : "";
+  h += std::string("><label for=chgon style='margin:0'>Only charge from AC between these times</label></div><div class=row><div><label for=chgfrom>From</label>"
+                   "<input type=time id=chgfrom name=chgfrom value='") + from + "'></div><div><label for=chgto>Until</label><input type=time id=chgto name=chgto value='" + to +
+       "'></div></div><label for=chgsoc>Charge anyway when the battery is below</label><select id=chgsoc name=chgsoc>";
+  for (int v : {0, 10, 20, 30, 40, 50, 60})
+    h += "<option value=" + std::to_string(v) + (s.chgMinSoc == v ? " selected" : "") + ">" + (v ? std::to_string(v) + " %" : std::string("never")) + "</option>";
+  h += "</select><label for=tz>Time zone</label><select id=tz name=tz>";
+  bool tzListed = false;
+  for (auto& z : TZS) {
+    tzListed = tzListed || s.tz == z[0];
+    h += std::string("<option value='") + z[0] + "'" + (s.tz == z[0] ? " selected" : "") + ">" + z[1] + "</option>";
+  }
+  if (!tzListed) h += "<option value='" + esc(s.tz) + "' selected>" + esc(s.tz) + "</option>";
+  h += "</select><div class=kv><span>Now</span><b>" + esc(victron::chargeStatus()) + "</b></div>"
+       "<p class=help>Outside these times the bridge turns the MultiPlus's charge current down to 0: AC still runs the van, "
+       "only the charging stops, and solar carries on as usual. Untick and Save and the normal charge current goes straight back. "
+       "It only changes the MultiPlus's working memory, so switching the MultiPlus off and on also puts it back. "
+       "If the bridge loses power while charging is stopped, the MultiPlus stays at 0 until then. "
+       "Doesn't work with DVCC's \"Limit charge current\" on (the Cerbo sets the charge current itself then).</p></div>";
+  return h;
+}
+
 static std::string batteriesCard(const Settings& s) {
   std::string h = "<div class=card><h2>Batteries (WattCycle, JBD / Roamer)</h2><label for=npacks>How many batteries</label><select id=npacks name=npacks>";
   for (int i = 1; i <= wattcycle::MAX_PACKS; i++) h += "<option value=" + std::to_string(i) + (s.packCount == i ? " selected" : "") + ">" + std::to_string(i) + "</option>";
@@ -589,6 +633,7 @@ static std::string page(const std::string& message, bool good) {
   h += "<p class=help>The GX device also needs the free add-on <b>dbus-mqtt-devices</b>: see the install page (VicTouch, Battery bridge) for the one command that installs it.</p></div>";
   h += batteriesCard(s);
   h += thermoCard(s);
+  h += chargeCard(s);
 #else
   // through Victron's VRM MQTT servers
   h += std::string("<div id=vrm") + (vrm ? "" : " hidden") +
@@ -821,6 +866,12 @@ static esp_err_t handleSave(httpd_req_t* req) {
   if (nightDim && (!parseHm(trim(formField(body, "nstart")), nStart) || !parseHm(trim(formField(body, "nend")), nEnd) || nStart == nEnd))
     return sendPage(req, "400 Bad Request", "Night dimming: enter a start and end time, e.g. 20:00 until 07:00.", false);
   if (dimLevel < 0 || dimLevel > 100) return sendPage(req, "400 Bad Request", "Dimmed brightness should be 0 to 100 %.", false);
+#ifdef GC_BRIDGE
+  uint16_t chgFrom = 10 * 60, chgTo = 15 * 60;
+  const bool chgCard = hasField(body, "chgcard"), chgOn = hasField(body, "chgon");
+  if (chgCard && chgOn && (!parseHm(trim(formField(body, "chgfrom")), chgFrom) || !parseHm(trim(formField(body, "chgto")), chgTo) || chgFrom == chgTo))
+    return sendPage(req, "400 Bad Request", "AC charging times: enter a start and end time, e.g. 10:00 until 15:00.", false);
+#endif
   if (!newPin.empty() && newPin != "0000") {
     bool digits = newPin.size() >= 4 && newPin.size() <= 8;
     for (char c : newPin) digits = digits && isdigit((unsigned char)c);
@@ -904,6 +955,11 @@ static esp_err_t handleSave(httpd_req_t* req) {
       }
       // the setting is only rewritten when the card was on the page that was sent
       if (hasField(body, "ga0") || !v.empty()) S.thermometers = thermo::formatSaved(thermo::parseSaved(thermo::formatSaved(v)));
+    }
+    if (chgCard) {
+      S.chgSched = chgOn;
+      if (chgOn) S.chgFrom = chgFrom, S.chgTo = chgTo;
+      if (hasField(body, "chgsoc")) S.chgMinSoc = (uint8_t)constrain(strtol(formField(body, "chgsoc").c_str(), nullptr, 10), 0L, 90L);
     }
 #endif
     if (hasField(body, "updurl")) {

@@ -114,6 +114,19 @@ the inverter/charger, loads, tanks and temperatures.
     open its own page (`buildPackDetail()`, an overlay over the pages, not one the knob turns through) with V/A/W, a row of
     upright cell bars, temperatures, cycles, health, BMS status. Back, Home or a knob turn/side arrow closes it. Sim: `SIM_NOPACKS=1`, knob `SIM_PACKS=1..4`,
     `SIM_PACKALARM=1|2`, `SIM_SCROLL=<px>` (7"/4.3"), `SIM_PACK=<n>` (knob/4": pack n's page open).
+  - **AC charging times** (0.7.9; owner, 2026-12-22: "control when multiplus grid charges ... certain times of days",
+    "can I roll back to normal settings in future"). `charge_sched.h` (portable, `tools/test_charge.cpp` in
+    `tools/test_wattcycle.sh`): `decide()` -> Off / InHours / LowBattery / NoClock (time unknown: never block) /
+    OutOfHours. Settings `chgSched` `chgFrom` `chgTo` `chgMinSoc` (NVS chgon chgfrom chgto chgsoc, default off, 10:00-15:00,
+    30 %); card "AC charging times" on the bridge page with a time zone select (the bridge page had none). `bridge.cpp`: only
+    while on (or still stopped) it subscribes `N/<portal>/vebus/+/Dc/0/MaxChargeCurrent`, `Ac/ActiveIn/Connected`,
+    `system/0/Dc/Battery/Soc`, `settings/0/Settings/SystemSetup/MaxChargeCurrent`, `Settings/Services/Bol` and sends keepalives
+    (light 25 s, full 10 min). Out of hours: remembers the value (`chgNormal`) and writes `W/.../vebus/<n>/Dc/0/MaxChargeCurrent`
+    0 every 10 s until it reads 0; allowed again: writes chgNormal back (10000 if unknown, as systemcalc does to lift a limit).
+    `chgStopped`/`chgNormal`/instance kept in NVS namespace `vtchg` so a restart still gives it back. That path is RAM-only in
+    the Multi (dbus-systemcalc-py delegates/dvcc.py comment), so a Multi restart restores the VEConfigure value. With DVCC on
+    and its "Limit charge current" set, systemcalc rewrites the path every few seconds: the bridge stands back and says so.
+    **Not confirmed on hardware.** Not on the screens.
   - **Design capacity** (0.7.8; owner, 2026-12-21: battery 2 showed 73.8 Ah installed / 11.9 Ah left on the Cerbo while
     battery 1 said 318.1 / 256.7 at the same cell voltage: its BMS's learnt full capacity drifted; "Just use the 314Ah design
     capacity instead"). `sizeAh()` = designAh (fallback fullAh) -> InstalledCapacity; `leftAh()` = SOC x size -> Capacity,
