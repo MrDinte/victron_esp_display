@@ -9,16 +9,27 @@
 //
 // Each battery becomes its own battery service (b1, b2...), and with 2 or more there is also
 // "bank": all of them together, which can be picked as the system's battery monitor when there
-// is no SmartShunt. Nothing that steers chargers (CVL, CCL, allow to charge) is ever sent: the
-// bridge only reports, so a lost Bluetooth link can't stop charging.
+// is no SmartShunt. Nothing that steers chargers (CVL, CCL, allow to charge) is sent with the batteries:
+// a lost Bluetooth link can't stop charging. (The AC charging times below are the only thing that does,
+// and only when chosen.)
 //
 // Bluetooth thermometers (Govee, Inkbird) chosen on the phone page (thermo.h) become temperature services t1, t2...
 // with humidity. dbus-mqtt-devices doesn't add services to a device it already knows, so every
 // time the bridge connects it first says connected 0, then registers what it has now.
 //
+// AC charging times (charge_sched.h, set on the phone page): outside the chosen hours the bridge writes 0 to
+// the MultiPlus's vebus/<n>/Dc/0/MaxChargeCurrent and gives back the value it had before. Only then does it
+// follow the GX's values (N/<portal>/..., with a keepalive). That value lives in the Multi's RAM only (as
+// with DVCC), so a Multi restart also brings the normal charge current back.
+//
 // This file stands in for victron.cpp on the bridge (same functions, for net.cpp and ota.cpp).
 #include <atomic>
+#include <cmath>
+#include <ctime>
 #include <mutex>
+
+#include "charge_sched.h"
+#include "nvs.h"
 
 #include "cJSON.h"
 #include "compat.h"
@@ -54,6 +65,58 @@ static std::atomic<uint32_t> registerAt{0};      // when to send the Status (aft
 static int perSecond[60];
 static uint32_t secStamp[60];
 static volatile bool pauseWanted = false;
+
+// ---- AC charging times: what the GX says (N/ topics, only followed while the schedule is on) ----
+static constexpr uint32_t CHG_EVERY_MS = 10000;   // look this often
+static int vebusInst = -1;                         // the Multi's vebus instance (lowest seen)
+static float gxMcc = NAN;                          // its Dc/0/MaxChargeCurrent now
+static uint32_t gxMccMs = 0;
+static float gxSoc = NAN;                          // system/0/Dc/Battery/Soc
+static float dvccLimit = NAN;                      // settings/0/Settings/SystemSetup/MaxChargeCurrent (-1 = off)
+static float dvccOnGx = NAN;                       // settings/0/Settings/Services/Bol: DVCC on
+static bool acIn = false;
+static bool chgFollowing = false;                  // subscribed and sending keepalives
+static uint32_t lastKeepalive = 0, lastFullKeepalive = 0;
+// kept in NVS ("vtchg"), so a bridge restart while charging is stopped still gives the current back
+static bool chgStopped = false;                    // we wrote 0
+static float chgNormal = NAN;                      // what it was before
+static int stopWrites = 0;                         // 0s written since it last stayed at 0
+static std::string chgText = "off";
+
+std::string chargeStatus() {
+  std::lock_guard<std::mutex> g(lock);
+  return chgText;
+}
+
+static void setChg(const std::string& t) {
+  std::lock_guard<std::mutex> g(lock);
+  chgText = t;
+}
+
+static void chgSave() {
+  nvs_handle_t h;
+  if (nvs_open("vtchg", NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_u8(h, "stopped", chgStopped ? 1 : 0);
+  nvs_set_u32(h, "normal", std::isnan(chgNormal) ? 0xFFFFFFFFu : (uint32_t)lroundf(chgNormal * 10));
+  nvs_set_i32(h, "inst", vebusInst);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+static void chgLoad() {
+  nvs_handle_t h;
+  if (nvs_open("vtchg", NVS_READONLY, &h) != ESP_OK) return;
+  uint8_t st = 0;
+  uint32_t n = 0xFFFFFFFFu;
+  int32_t inst = -1;
+  nvs_get_u8(h, "stopped", &st);
+  nvs_get_u32(h, "normal", &n);
+  nvs_get_i32(h, "inst", &inst);
+  nvs_close(h);
+  chgStopped = st;
+  chgNormal = n == 0xFFFFFFFFu ? NAN : n / 10.0f;
+  if (chgStopped) vebusInst = inst;  // to give it back even before the GX has said anything
+}
 
 std::string status() {
   std::lock_guard<std::mutex> g(lock);
@@ -140,12 +203,132 @@ static void onDbus(const char* data, int len) {
   cJSON_Delete(o);
 }
 
+/** N/<portal>/<service>/<instance>/<path> {"value": ...}: the few values the charging times need. */
+static void onGxValue(const char* topic, int tlen, const char* data, int len) {
+  std::string t(topic, tlen);
+  float v = NAN;
+  if (len > 0) {
+    cJSON* o = cJSON_ParseWithLength(data, len);
+    const cJSON* x = o ? cJSON_GetObjectItem(o, "value") : nullptr;
+    if (cJSON_IsNumber(x)) v = (float)x->valuedouble;
+    cJSON_Delete(o);
+  }
+  int inst = -1;
+  const size_t vb = t.find("/vebus/");
+  if (vb != std::string::npos) inst = atoi(t.c_str() + vb + 7);
+  std::lock_guard<std::mutex> g(lock);
+  if (vb != std::string::npos && t.find("/Dc/0/MaxChargeCurrent") != std::string::npos) {
+    if (std::isnan(v)) return;
+    if (vebusInst < 0 || inst < vebusInst || inst == vebusInst) {
+      vebusInst = inst;
+      gxMcc = v;
+      gxMccMs = millis();
+    }
+  } else if (vb != std::string::npos && t.find("/Ac/ActiveIn/Connected") != std::string::npos) {
+    if (inst == vebusInst || vebusInst < 0) acIn = v == 1;
+  } else if (t.find("/system/0/Dc/Battery/Soc") != std::string::npos) {
+    gxSoc = v;
+  } else if (t.find("/Settings/SystemSetup/MaxChargeCurrent") != std::string::npos) {
+    dvccLimit = std::isnan(v) ? -1 : v;
+  } else if (t.find("/Settings/Services/Bol") != std::string::npos) {
+    dvccOnGx = v;
+  }
+}
+
+static const char* CHG_TOPICS[] = {"vebus/+/Dc/0/MaxChargeCurrent", "vebus/+/Ac/ActiveIn/Connected", "system/0/Dc/Battery/Soc",
+                                   "settings/0/Settings/SystemSetup/MaxChargeCurrent", "settings/0/Settings/Services/Bol"};
+
+/** Follow the GX's values the charging times need (on = subscribe + keepalives). */
+static void follow(bool on) {
+  if (!client || on == chgFollowing) return;
+  for (const char* p : CHG_TOPICS) {
+    const std::string t = "N/" + portal + "/" + p;
+    if (on) esp_mqtt_client_subscribe(client, t.c_str(), 0);
+    else esp_mqtt_client_unsubscribe(client, t.c_str());
+  }
+  chgFollowing = on;
+  lastKeepalive = lastFullKeepalive = 0;
+}
+
+static void keepalive(uint32_t now) {
+  if (!chgFollowing || (lastKeepalive && now - lastKeepalive < 25000)) return;
+  const bool full = !lastFullKeepalive || now - lastFullKeepalive > 600000;
+  const std::string t = "R/" + portal + "/keepalive";
+  const char* light = "{ \"keepalive-options\" : [\"suppress-republish\"] }";
+  esp_mqtt_client_publish(client, t.c_str(), full ? "" : light, 0, 0, 0);
+  counted();
+  lastKeepalive = now;
+  if (full) lastFullKeepalive = now;
+}
+
+static bool writeMcc(float amps) {
+  if (!client || vebusInst < 0 || portal.empty()) return false;
+  char t[80], v[40];
+  snprintf(t, sizeof t, "W/%s/vebus/%d/Dc/0/MaxChargeCurrent", portal.c_str(), vebusInst);
+  snprintf(v, sizeof v, "{\"value\": %.1f}", amps);
+  const bool ok = esp_mqtt_client_publish(client, t, v, 0, 1, 0) >= 0;
+  if (ok) counted();
+  ESP_LOGI(TAG, "MultiPlus charge current -> %.1f A", amps);
+  return ok;
+}
+
+static std::string hm(int m) {
+  char b[8];
+  snprintf(b, sizeof b, "%02d:%02d", m / 60 % 24, m % 60);
+  return b;
+}
+
+/** Every 10 s: stop or give back the Multi's AC charging. */
+static void chargeTimes(const Settings& s, uint32_t now) {
+  time_t tt = time(nullptr);
+  struct tm lt;
+  localtime_r(&tt, &lt);
+  const int nowMin = lt.tm_year + 1900 >= 2025 ? lt.tm_hour * 60 + lt.tm_min : -1;
+  float mcc, soc, dvcc, bol;
+  uint32_t mccMs;
+  {
+    std::lock_guard<std::mutex> g(lock);
+    mcc = gxMcc, soc = gxSoc, dvcc = dvccLimit, bol = dvccOnGx, mccMs = gxMccMs;
+  }
+  // the GX only sends a value when it changes, and everything again with the full keepalive every 10 min
+  const bool fresh = mccMs && now - mccMs < 15 * 60000u;
+  const chg::Why why = chg::decide(s.chgSched, s.chgFrom, s.chgTo, s.chgMinSoc, nowMin, soc);
+  // DVCC with its own charge limit writes the same value every few seconds: don't fight it
+  const bool dvccOn = !std::isnan(dvcc) && dvcc >= 0 && bol == 1;
+  if (chg::allowed(why) || dvccOn) {
+    // give back what it had (or, not known, the most: the Multi keeps to its own setting, as when DVCC lets go)
+    if (chgStopped && (!fresh || mcc < 0.5f)) writeMcc(std::isnan(chgNormal) || chgNormal < 1 ? 10000 : chgNormal);
+    if (chgStopped && fresh && mcc >= 0.5f) chgStopped = false, stopWrites = 0, chgSave();
+    if (!chgStopped && s.chgSched && fresh && mcc >= 1) chgNormal = mcc;  // its usual value, for next time
+  } else if (fresh) {
+    if (!chgStopped) {
+      if (mcc >= 1) chgNormal = mcc;
+      chgStopped = true;
+      chgSave();
+    }
+    if (mcc >= 0.5f) writeMcc(0), stopWrites++;
+    else stopWrites = 0;
+  }
+  // in words, for the phone page
+  std::string t;
+  if (!s.chgSched) t = chgStopped ? "turned off: giving the MultiPlus its charge current back..." : "off (the MultiPlus charges as usual)";
+  else if (vebusInst < 0 || !fresh) t = "waiting for the MultiPlus's charge current from the GX...";
+  else if (dvccOn) t = "can't: DVCC's \"Limit charge current\" is on (" + std::to_string((int)dvcc) + " A), so the Cerbo sets it itself. Turn that off on the Cerbo (Settings, DVCC).";
+  else if (why == chg::Why::NoClock) t = "charging as usual until the bridge knows the time (it needs the internet)";
+  else if (why == chg::Why::LowBattery) t = "charging: the battery is below " + std::to_string(s.chgMinSoc) + " %";
+  else if (why == chg::Why::InHours) t = "charging allowed until " + hm(s.chgTo) + " (" + std::to_string((int)lroundf(mcc)) + " A)";
+  else if (stopWrites >= 6) t = "something keeps turning the charge current back up (ESS or DVCC on the Cerbo?)";
+  else t = "AC charging stopped until " + hm(s.chgFrom) + (acIn ? "" : " (AC isn't plugged in now)");
+  setChg(t);
+}
+
 static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
   auto* ev = (esp_mqtt_event_handle_t)data;
   switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED: {
       up = true;
       registered = false;
+      chgFollowing = false;  // a new session: subscribe again
       const std::string t = std::string("device/") + clientId + "/DBus";
       esp_mqtt_client_subscribe(client, t.c_str(), 0);
       // forget what the GX knew about us (it keeps a device's old list of services), then register
@@ -172,6 +355,8 @@ static void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
       if (ev->current_data_offset == 0 && ev->data_len == ev->total_data_len && ev->topic_len > 5 &&
           !strncmp(ev->topic + ev->topic_len - 5, "/DBus", 5))
         onDbus(ev->data, ev->data_len);
+      else if (ev->current_data_offset == 0 && ev->data_len == ev->total_data_len && ev->topic_len > 2 && ev->topic[0] == 'N')
+        onGxValue(ev->topic, ev->topic_len, ev->data, ev->data_len);
       break;
     default:
       break;
@@ -507,6 +692,18 @@ static void task(void*) {
         setStatus("connected to the GX, but dbus-mqtt-devices doesn't answer: is it installed? (see the install page)");
       continue;
     }
+    {
+      const Settings st = net::settings();
+      if (st.chgSched || chgStopped) {
+        follow(true);
+        keepalive(now);
+        static uint32_t lastChg = 0;
+        if (!lastChg || now - lastChg >= CHG_EVERY_MS) lastChg = now, chargeTimes(st, now);
+      } else {
+        follow(false);
+        setChg("off (the MultiPlus charges as usual)");
+      }
+    }
     if (now - lastSend < 5000) continue;
     lastSend = now;
     const int n = wattcycle::packs(ps, wattcycle::MAX_PACKS);
@@ -523,6 +720,7 @@ static void task(void*) {
 
 void begin() {
   for (int& i : instances) i = -1;
+  chgLoad();
   xTaskCreatePinnedToCore(task, "bridge", 8192, nullptr, 2, nullptr, 0);
 }
 

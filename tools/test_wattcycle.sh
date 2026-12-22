@@ -9,3 +9,5 @@ g++ -std=c++17 -Wall -Wextra -o sim/build/test_thermo tools/test_thermo.cpp src/
 sim/build/test_thermo
 g++ -std=c++17 -Wall -Wextra -o sim/build/test_jbd tools/test_jbd.cpp src/jbd_proto.cpp
 sim/build/test_jbd
+g++ -std=c++17 -Wall -Wextra -o sim/build/test_charge tools/test_charge.cpp
+sim/build/test_charge

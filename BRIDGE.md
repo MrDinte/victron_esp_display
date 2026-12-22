@@ -73,6 +73,21 @@ Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", paste 
 (from the Roamer app, or a Bluetooth scanner app) into the addresses box. If it connects but says
 "doesn't look like a WattCycle or JBD battery", it's not a JBD BMS: tell Claude its name.
 
+## AC charging times (0.7.9)
+
+On the bridge's page, card **AC charging times**: tick **Only charge from AC between**, pick the hours (and the time
+zone), and **Charge anyway when the battery is below** a level as a safety net. Save. The **Now** line says what it is
+doing ("AC charging stopped until 10:00", "charging allowed until 15:00 (50 A)"...).
+
+- Outside the hours the bridge sets the MultiPlus's charge current to 0. AC still powers the van; solar charges as usual.
+- **Back to normal:** untick and Save, and the old charge current goes back straight away. Switching the MultiPlus off
+  and on does it too (the change only sits in its working memory). Nothing is changed in VictronConnect.
+- If the bridge loses power while charging is stopped, the MultiPlus stays at 0 until the bridge is back or the
+  MultiPlus is switched off and on.
+- Needs the time from the internet; until it has it, charging carries on as usual.
+- Doesn't work with DVCC's **Limit charge current** on (the Cerbo then sets the charge current itself); the page says so.
+- Not tried on the real MultiPlus yet.
+
 ## Battery phone apps
 
 A battery takes one Bluetooth connection at a time. While the bridge reads it, the WattCycle or

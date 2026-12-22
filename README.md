@@ -132,6 +132,8 @@ with an external antenna reaches further), a USB cable, and a computer with Chro
 
 Good to know:
 
+- **AC charging times** (bridge's page): charge from AC only between set hours, with a low-battery safety net. The
+  bridge turns the MultiPlus's charge current down to 0 outside them; untick to go back to normal.
 - **JBD batteries** (Roamer etc.) show on the Cerbo as **Roamer 1** / **JBD 1**, mixed with WattCycles
   if you have both, and **Battery bank** for them together.
 - **The battery's phone app** (WattCycle, Roamer) can't connect while the bridge is reading it (a battery

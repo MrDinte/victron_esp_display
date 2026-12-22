@@ -48,6 +48,10 @@ struct Settings {
   std::string packAddrs;        // "aa:bb:cc:dd:ee:ff,..." in order (b1, b2...); filled in by itself when empty
   uint8_t packCount = 2;        // how many batteries there are
   std::string thermometers;     // Govee thermometers to pass on: "aa:bb:cc:dd:ee:ff=Name=type;..." (thermo_proto.h)
+  // AC charging times (charge_sched.h): the MultiPlus charges from AC only from chgFrom to chgTo
+  bool chgSched = false;
+  uint16_t chgFrom = 10 * 60, chgTo = 15 * 60;  // minutes after midnight
+  uint8_t chgMinSoc = 30;       // charge anyway below this SOC (%); 0 = never
 };
 
 static constexpr int PALETTES = 6;
