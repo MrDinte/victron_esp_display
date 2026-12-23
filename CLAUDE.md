@@ -140,8 +140,11 @@ the inverter/charger, loads, tanks and temperatures.
     FET bits -> `mode`). `wattcycle.cpp`: `PackState::kind`/`Seen::kind` (`Kind::WattCycle/Jbd`); scan accepts JBD by
     FF00 in the advert or names SP<digit>/DP<digit>/JBD/xiaoxiang/Roamer; the kind is settled from the characteristics
     (FFF1/FFF2 win, else FF01/FF02); `pollJbd()`: name once, 0x03 + 0x04 every 5 s. Cerbo names `kindName()`: "Roamer n"
-    (BLE name contains roamer) / "JBD n"; bank "Battery bank" unless all WattCycle. **Not confirmed on hardware; that
-    Roamer uses JBD is the owner's word** (Roamer's apps: "Roamer BMS", "Roamer SMART"; BLE name unknown).
+    (BLE name contains roamer) / "JBD n"; bank "Battery bank" unless all WattCycle. 0.7.10 (owner's nRF Connect scan, 2026-12-23: "RoamXD-250-1096"
+    advertising FA00 at -98 dBm, and "SP04S034L4S200A" with FF00 + manufacturer data B85D at -85): FA00 in the advert and names
+    `roam*` count as JBD; FA01/FA02 are taken as JBD's notify/write when FF01/FF02 aren't there (a guess: FA00's layout is
+    unknown); an unknown battery's 16-bit characteristics are listed in the drop message (`PackState::uuids`).
+    **Not confirmed on hardware; that Roamer uses JBD is the owner's word** (Roamer's apps: "Roamer BMS", "Roamer SMART"; BLE name unknown).
   - **Bluetooth thermometers** (0.6.3, owner: "can my esp32 board also pickup Bluetooth temperature sensor and pass it to Cerbo";
     owner bought **3x Inkbird IBS-TH2**: electrics area, fridge, van/AC). `thermo_proto.cpp` (portable, PC test `tools/test_thermo.cpp`,
     run by `tools/test_wattcycle.sh`, vectors from govee-ble's and inkbird-ble's tests, MIT, no code copied):
