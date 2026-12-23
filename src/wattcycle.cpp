@@ -705,9 +705,15 @@ int packs(PackState* out, int max) {
 std::vector<Seen> nearby() {
   std::lock_guard<std::mutex> g(lock);
   std::vector<Seen> s = seen;
-  std::sort(s.begin(), s.end(), [](const Seen& a, const Seen& b) { return a.rssi > b.rssi; });
+  // batteries it recognises first (a busy caravan park has plenty of stronger phones and TVs), then by strength
+  std::sort(s.begin(), s.end(), [](const Seen& a, const Seen& b) {
+    const bool ka = a.kind != Kind::Unknown, kb = b.kind != Kind::Unknown;
+    return ka != kb ? ka : a.rssi > b.rssi;
+  });
   return s;
 }
+
+int lastLookAgoS() { return lastScanEnd ? (int)((millis() - lastScanEnd) / 1000) : -1; }
 
 void pauseFor(uint32_t ms) { pauseUntil = ms ? (millis() + ms) | 1 : 0; }
 

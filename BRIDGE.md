@@ -72,6 +72,10 @@ usual connection points is tried on its first ones anyway. They show on the Cerb
 Bluetooth name says Roamer) or **JBD 1**; the two together as **Battery bank**. JBD batteries have no
 health figure and no BMS/board temperature, only their own temperature sensors.
 
+**Can't see them?** (0.7.12) The card says when the bridge last looked round and how many devices it has heard;
+recognised batteries are listed first. Close the Roamer app and nRF Connect first: a battery that a phone is connected
+to stops showing itself to anything else. Then put the bridge within a few metres and reload the page after a minute.
+
 Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", type its Bluetooth address
 (from the Roamer app, or a Bluetooth scanner app) into **Or add one by its Bluetooth address**. If it connects but says
 "Not a battery the bridge knows (it has ...)", send Claude that whole line: it lists what the battery offers.

@@ -517,7 +517,7 @@ static std::string batteriesCard(const Settings& s) {
   for (const auto& x : wattcycle::nearby()) {
     bool have = false;
     for (const auto& w : saved) have = have || w.addr == x.addr;
-    if (have || j >= 16) continue;
+    if (have || j >= 24) continue;
     const std::string n = std::to_string(j++);
     const std::string what = x.kind == wattcycle::Kind::Unknown ? std::string("not recognised") : wattcycle::kindName(x.kind, x.name);
     near += "<div class=row><div><label><input type=checkbox name=padd" + n + " value='" + x.addr + "'> " + esc(x.name) + " <small>(" + what + ", " +
@@ -525,7 +525,11 @@ static std::string batteriesCard(const Settings& s) {
   }
   if ((int)saved.size() < wattcycle::MAX_PACKS) {
     h += near.empty() ? std::string("<p class=help>Nothing heard yet (the bridge listens every minute; reload this page in a while).</p>")
-                      : "<p class=help>Heard nearby, strongest first (the closest is usually yours):</p>" + near;
+                      : "<p class=help>Heard nearby: batteries it recognises first, then everything else, strongest first:</p>" + near;
+    const int ago = wattcycle::lastLookAgoS();
+    h += "<p class=help>" + (ago < 0 ? std::string("Hasn't looked round yet.") : "Last looked round " + std::to_string(ago) + " s ago; " +
+         std::to_string(wattcycle::nearby().size()) + " devices with a name heard so far.") +
+         " A battery whose phone app is connected stops showing itself: close the app (and nRF Connect) first.</p>";
     h += "<label for=padda>Or add one by its Bluetooth address</label><div class=row><div><input id=padda name=padda autocomplete=off autocapitalize=off "
          "placeholder='aa:bb:cc:dd:ee:ff'></div><div>" + packTypeSelect("paddat", wattcycle::Kind::Unknown) + "</div></div>";
   }
@@ -973,7 +977,7 @@ static esp_err_t handleSave(httpd_req_t* req) {
         snprintf(k, sizeof k, "pt%d", i);
         list += a + "=" + formField(body, k) + ",";
       }
-      for (int j = 0; j < 16; j++) {
+      for (int j = 0; j < 24; j++) {
         snprintf(k, sizeof k, "padd%d", j);
         if (!hasField(body, k)) continue;
         const std::string a = formField(body, k);
