@@ -2,6 +2,13 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.11 (2026-12-23)
+
+**Battery bridge: choose your batteries and their type.** The Batteries card on the bridge's page now lists every
+Bluetooth device it hears (strongest first), not only the ones it recognises. Tick yours and pick the type: Find out by
+itself, WattCycle, or JBD (Roamer, Xiaoxiang, Overkill...). Saved batteries can have their type changed or be taken off;
+one can also be added by typing its address. A battery set to JBD is tried even when it doesn't look like one.
+
 ## 0.7.10 (2026-12-23)
 
 **Battery bridge: more Roamer batteries.** Roamers named "RoamXD-..." that advertise the Bluetooth service FA00 are

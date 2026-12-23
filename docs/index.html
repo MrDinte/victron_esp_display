@@ -122,7 +122,7 @@
       <li>Plug the board's USB-C port marked <b>USB</b> (or <b>OTG</b>; if it doesn't show up, try the other one, marked <b>COM</b>/<b>UART</b>) into this computer and install as in step 2. Tick <b>Erase device</b> the first time.</li>
       <li>Power it near the batteries (a USB phone charger or a 12 V USB socket). It has no screen.</li>
       <li>On your phone join the Wi-Fi <b>VicTouch-Bridge</b>. On the page that opens: the caravan's Wi-Fi (the one the GX device is on), the GX device's IP address (and GX password if the security profile is Weak), and how many batteries you have. Save.</li>
-      <li>It finds the nearest WattCycle or JBD batteries by itself and keeps to those. Its page (address in your router's device list, <b>victouch-bridge</b>) shows each battery's readings, and their Bluetooth addresses so you can check they are yours.</li>
+      <li>It finds the nearest WattCycle or JBD batteries by itself and keeps to those, or you tick yours on its page and pick the type (WattCycle or JBD). Its page (address in your router's device list, <b>victouch-bridge</b>) shows each battery's readings, and their Bluetooth addresses so you can check they are yours.</li>
       <li><b>Close the battery's phone app</b> (WattCycle, Roamer): a battery takes one Bluetooth connection at a time. The bridge's page has a button that lets go for 10 minutes when you want the app.</li>
     </ol>
     <p><b>Once, on the GX device:</b> it needs the free add-on <b>dbus-mqtt-devices</b>, which turns the bridge's batteries into GX battery devices. Log in to the GX over SSH (<b>Settings → General → Access level → Superuser</b> and set a root password, then <b>Settings → General → SSH on LAN</b>), then:</p>

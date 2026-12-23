@@ -123,8 +123,8 @@ with an external antenna reaches further), a USB cable, and a computer with Chro
 3. **Set it up from your phone.** Join the Wi-Fi **VicTouch-Bridge**. Enter your Wi-Fi, the GX
    device's IP address (and the GX password if you use one) and how many batteries you have. Save.
 4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle or JBD (Roamer) batteries and
-   remembers them, so a neighbour's batteries are never read by mistake. You can also paste the
-   batteries' Bluetooth addresses on the bridge's page.
+   remembers them, so a neighbour's batteries are never read by mistake. Or choose them yourself on the
+   bridge's page: it lists every Bluetooth device it hears; tick yours and pick the type (WattCycle or JBD).
 5. **On the Cerbo** they appear as **WattCycle 1**, **WattCycle 2** and **WattCycle bank** (the
    two together). Without a SmartShunt, choose **WattCycle bank** under **Settings → System setup →
    Battery monitor** to use it for the system's charge level.

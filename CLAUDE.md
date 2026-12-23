@@ -144,6 +144,13 @@ the inverter/charger, loads, tanks and temperatures.
     advertising FA00 at -98 dBm, and "SP04S034L4S200A" with FF00 + manufacturer data B85D at -85): FA00 in the advert and names
     `roam*` count as JBD; FA01/FA02 are taken as JBD's notify/write when FF01/FF02 aren't there (a guess: FA00's layout is
     unknown); an unknown battery's 16-bit characteristics are listed in the drop message (`PackState::uuids`).
+    0.7.11 (owner: "Don't make it only look for wattcycle let the user choose battery type"): `packAddrs` entries can carry
+    `=w`/`=j` (`wattcycle::parseWanted/joinWanted`, `PackState::chosen`); the chosen type wins in `onChr`, and chosen-JBD
+    without FF01/FF02/FA01/FA02 uses the first non-0x2Axx notify + write characteristics (`gNotify/gWrite`). The seen list
+    (24) keeps every named non-thermometer device (kind Unknown when not recognised; auto-pick `adoptNearby` still takes only
+    recognised ones). Phone page card "Batteries": per saved battery `pa<i>`/`pt<i>` (a/w/j)/`px<i>` (remove), heard
+    `padd<j>`/`paddt<j>`, typed `padda`/`paddat`, `npacks`; removing one with the count unchanged lowers the count so it isn't
+    picked again by itself. The old free-text `packs` field is gone.
     **Not confirmed on hardware; that Roamer uses JBD is the owner's word** (Roamer's apps: "Roamer BMS", "Roamer SMART"; BLE name unknown).
   - **Bluetooth thermometers** (0.6.3, owner: "can my esp32 board also pickup Bluetooth temperature sensor and pass it to Cerbo";
     owner bought **3x Inkbird IBS-TH2**: electrics area, fridge, van/AC). `thermo_proto.cpp` (portable, PC test `tools/test_thermo.cpp`,

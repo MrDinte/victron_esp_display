@@ -45,7 +45,7 @@ struct Settings {
   uint16_t nightStart = 20 * 60, nightEnd = 7 * 60;  // minutes after midnight
   std::string updateUrl;        // where to look for firmware updates ("" = the project's own site)
   // battery bridge only (wattcycle.h): the WattCycle batteries to read
-  std::string packAddrs;        // "aa:bb:cc:dd:ee:ff,..." in order (b1, b2...); filled in by itself when empty
+  std::string packAddrs;        // "aa:bb:cc:dd:ee:ff=j,..." in order (b1, b2...); =w WattCycle, =j JBD, none = find out
   uint8_t packCount = 2;        // how many batteries there are
   std::string thermometers;     // Govee thermometers to pass on: "aa:bb:cc:dd:ee:ff=Name=type;..." (thermo_proto.h)
   // AC charging times (charge_sched.h): the MultiPlus charges from AC only from chgFrom to chgTo
