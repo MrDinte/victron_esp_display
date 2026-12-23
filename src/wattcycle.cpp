@@ -570,7 +570,7 @@ static void syncSlots(const std::string& addrs) {
         snprintf(s.pub.name, sizeof s.pub.name, "%s", seen[k].name);
         if (w.kind == Kind::Unknown) s.pub.kind = seen[k].kind;
       }
-    snprintf(s.pub.problem, sizeof s.pub.problem, "Looking for it...");
+    snprintf(s.pub.problem, sizeof s.pub.problem, "Looking for it... If it stays here, close its phone app (or turn the phone's Bluetooth off): a battery talks to one thing at a time.");
     nSlots++;
   }
 }
