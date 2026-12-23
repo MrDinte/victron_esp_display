@@ -2,6 +2,12 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.12 (2026-12-23)
+
+**Battery bridge:** the Batteries card lists the batteries it recognises first (in a caravan park, stronger phones and
+TVs pushed weak batteries off the list), shows up to 24 devices, and says when it last looked round and how many
+devices it has heard. A battery not heard yet says to close its phone app: a battery talks to one thing at a time.
+
 ## 0.7.11 (2026-12-23)
 
 **Battery bridge: choose your batteries and their type.** The Batteries card on the bridge's page now lists every

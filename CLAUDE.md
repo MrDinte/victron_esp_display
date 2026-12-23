@@ -150,7 +150,13 @@ the inverter/charger, loads, tanks and temperatures.
     (24) keeps every named non-thermometer device (kind Unknown when not recognised; auto-pick `adoptNearby` still takes only
     recognised ones). Phone page card "Batteries": per saved battery `pa<i>`/`pt<i>` (a/w/j)/`px<i>` (remove), heard
     `padd<j>`/`paddt<j>`, typed `padda`/`paddat`, `npacks`; removing one with the count unchanged lowers the count so it isn't
-    picked again by itself. The old free-text `packs` field is gone.
+    picked again by itself. The old free-text `packs` field is gone. 0.7.12 (owner: "he still cant see them"; no screenshot):
+    `nearby()` sorts recognised kinds first, the card shows 24 and `lastLookAgoS()` + count. Inkbirds work, so scanning works;
+    suspects: phone app connected (a connected BLE peripheral stops advertising), range (-98 dBm in the phone scan), or 0.7.11
+    not installed. **This was another VicTouch user, not the owner** (owner: "this is another person using the app not me").
+    His 0.7.11 page: Battery 1 a4:c1:37:14:b8:5d (= the SP04S034L4S200A JBD; its nRF manufacturer data B85D 1437 C1A4 is the
+    address reversed) adopted but "Looking for it..." with no dBm = not heard since the bridge restarted (phone app connected
+    or out of range); RoamXD never heard; GX "waiting for dbus-mqtt-devices to answer" = the Cerbo add-on (install.sh) missing.
     **Not confirmed on hardware; that Roamer uses JBD is the owner's word** (Roamer's apps: "Roamer BMS", "Roamer SMART"; BLE name unknown).
   - **Bluetooth thermometers** (0.6.3, owner: "can my esp32 board also pickup Bluetooth temperature sensor and pass it to Cerbo";
     owner bought **3x Inkbird IBS-TH2**: electrics area, fridge, van/AC). `thermo_proto.cpp` (portable, PC test `tools/test_thermo.cpp`,

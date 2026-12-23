@@ -64,6 +64,9 @@ void begin();
 int packs(PackState* out, int max);
 /** Batteries, and other named Bluetooth devices (kind Unknown), heard recently, strongest first (for the phone page). */
 std::vector<Seen> nearby();
+/** Seconds since the last look round ended (-1 = none yet). */
+int lastLookAgoS();
+
 /** Let go of the batteries for this long (so the battery's phone app can connect); 0 = carry on now. */
 void pauseFor(uint32_t ms);
 /** Milliseconds left of a pause, 0 = reading. */
