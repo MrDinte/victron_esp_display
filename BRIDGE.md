@@ -29,7 +29,7 @@ computer with Chrome or Edge; it doesn't work on an iPad.
    **6. WattCycle batteries**, **Install the battery bridge**. If it isn't found: hold **BOOT**, tap
    **RST**, let go, try again. If the board has two USB-C ports, try the other one.
 4. **Set it up**: on your phone join the Wi-Fi **VicTouch-Bridge**. Enter the caravan Wi-Fi, the
-   Cerbo's IP address (and the GX password if you use one), 2 batteries, paste the two addresses, Save.
+   Cerbo's IP address (and the GX password if you use one), then under **Batteries** tick the two WattCycles (check the addresses) and Save.
 5. **On the Cerbo**: the new bridge counts as a new device, so the batteries come back as
    WattCycle 1, 2 and WattCycle bank. If **WattCycle bank** was chosen under
    **Settings → System setup → Battery monitor**, choose it again. The SSH installer doesn't need
@@ -65,12 +65,15 @@ Up to 6 thermometers.
 Batteries with a JBD (Jiabaida / Xiaoxiang) Bluetooth BMS are read too, mixed with WattCycles if you
 like (4 batteries at most). The bridge picks them up by name (SP04S..., DP04S..., JBD..., xiaoxiang...,
 Roamer..., RoamXD-...) or by the Bluetooth service FF00 (or FA00, 0.7.10), the same way as WattCycles: set **How many batteries**
-to the total, or paste the addresses. They show on the Cerbo as **Roamer 1** (when the battery's
+to the total. Or choose them yourself (0.7.11): the **Batteries** card lists every Bluetooth device the bridge hears,
+strongest first, even ones it doesn't recognise. Tick yours, set **Type** to **JBD** (or WattCycle), Save. A battery
+already chosen can have its type changed, or "Stop reading this one". A battery set to JBD that doesn't have JBD's
+usual connection points is tried on its first ones anyway. They show on the Cerbo as **Roamer 1** (when the battery's
 Bluetooth name says Roamer) or **JBD 1**; the two together as **Battery bank**. JBD batteries have no
 health figure and no BMS/board temperature, only their own temperature sensors.
 
-Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", paste its Bluetooth address
-(from the Roamer app, or a Bluetooth scanner app) into the addresses box. If it connects but says
+Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", type its Bluetooth address
+(from the Roamer app, or a Bluetooth scanner app) into **Or add one by its Bluetooth address**. If it connects but says
 "Not a battery the bridge knows (it has ...)", send Claude that whole line: it lists what the battery offers.
 
 Bluetooth reach is short: at -95 dBm or weaker in a scanner app (one bar) the bridge may not hold a link.

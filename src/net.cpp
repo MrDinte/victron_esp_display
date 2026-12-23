@@ -484,19 +484,56 @@ static std::string chargeCard(const Settings& s) {
   return h;
 }
 
+/** The battery type choice: a = find out by itself, w = WattCycle, j = JBD. */
+static std::string packTypeSelect(const std::string& name, wattcycle::Kind k) {
+  using wattcycle::Kind;
+  std::string h = "<select name=" + name + ">";
+  h += std::string("<option value=a") + (k == Kind::Unknown ? " selected" : "") + ">Find out by itself</option>";
+  h += std::string("<option value=w") + (k == Kind::WattCycle ? " selected" : "") + ">WattCycle</option>";
+  h += std::string("<option value=j") + (k == Kind::Jbd ? " selected" : "") + ">JBD (Roamer, Xiaoxiang, Overkill...)</option>";
+  return h + "</select>";
+}
+
 static std::string batteriesCard(const Settings& s) {
-  std::string h = "<div class=card><h2>Batteries (WattCycle, JBD / Roamer)</h2><label for=npacks>How many batteries</label><select id=npacks name=npacks>";
-  for (int i = 1; i <= wattcycle::MAX_PACKS; i++) h += "<option value=" + std::to_string(i) + (s.packCount == i ? " selected" : "") + ">" + std::to_string(i) + "</option>";
-  h += "</select><label for=packs>Their Bluetooth addresses (in order)</label><input id=packs name=packs autocomplete=off autocapitalize=off "
-       "placeholder='found by themselves' value='" + esc(s.packAddrs) +
-       "'><p class=help>Left empty, the bridge picks the strongest WattCycle or JBD (Roamer, Xiaoxiang) batteries it hears and keeps to those. "
-       "Check they are yours (a neighbour's could be nearby): the numbers are in the battery app (WattCycle: the battery's page). "
-       "Separate them with commas; clear the box and Save to look again.</p>";
-  const std::vector<wattcycle::Seen> near = wattcycle::nearby();
-  if (!near.empty()) {
-    h += "<p class=help>Heard nearby:</p>";
-    for (const auto& x : near) h += "<div class=kv><span>" + esc(x.name) + " <small>(" + wattcycle::kindName(x.kind, x.name) + ")</small></span><b>" + x.addr + " (" + std::to_string(x.rssi) + " dBm)</b></div>";
+  const std::vector<wattcycle::Wanted> saved = wattcycle::parseWanted(s.packAddrs);
+  wattcycle::PackState ps[wattcycle::MAX_PACKS];
+  const int np = wattcycle::packs(ps, wattcycle::MAX_PACKS);
+  std::string h = "<div class=card><h2>Batteries</h2><input type=hidden name=pcard value=1>";
+  if (saved.empty()) h += "<p class=help>None chosen yet. Tick yours below and pick the type, then Save.</p>";
+  for (size_t i = 0; i < saved.size(); i++) {
+    const std::string n = std::to_string(i);
+    const char* nm = "";
+    int rssi = 0;
+    for (int k = 0; k < np; k++)
+      if (saved[i].addr == ps[k].addr) nm = ps[k].name, rssi = ps[k].rssi;
+    h += "<h3 style='margin:14px 0 4px'>Battery " + std::to_string(i + 1) + " <small style='font-weight:400;color:#8a93a6'>" + esc(nm) + " " +
+         saved[i].addr + (rssi ? " (" + std::to_string(rssi) + " dBm)" : std::string()) + "</small></h3>";
+    h += "<input type=hidden name=pa" + n + " value='" + saved[i].addr + "'><label>Type</label>" + packTypeSelect("pt" + n, saved[i].kind) +
+         "<label><input type=checkbox name=px" + n + " value=1> Stop reading this one</label>";
   }
+  // everything with a name heard nearby, so a battery the bridge doesn't recognise can be picked too
+  std::string near;
+  int j = 0;
+  for (const auto& x : wattcycle::nearby()) {
+    bool have = false;
+    for (const auto& w : saved) have = have || w.addr == x.addr;
+    if (have || j >= 16) continue;
+    const std::string n = std::to_string(j++);
+    const std::string what = x.kind == wattcycle::Kind::Unknown ? std::string("not recognised") : wattcycle::kindName(x.kind, x.name);
+    near += "<div class=row><div><label><input type=checkbox name=padd" + n + " value='" + x.addr + "'> " + esc(x.name) + " <small>(" + what + ", " +
+            x.addr + ", " + std::to_string(x.rssi) + " dBm)</small></label></div><div>" + packTypeSelect("paddt" + n, x.kind) + "</div></div>";
+  }
+  if ((int)saved.size() < wattcycle::MAX_PACKS) {
+    h += near.empty() ? std::string("<p class=help>Nothing heard yet (the bridge listens every minute; reload this page in a while).</p>")
+                      : "<p class=help>Heard nearby, strongest first (the closest is usually yours):</p>" + near;
+    h += "<label for=padda>Or add one by its Bluetooth address</label><div class=row><div><input id=padda name=padda autocomplete=off autocapitalize=off "
+         "placeholder='aa:bb:cc:dd:ee:ff'></div><div>" + packTypeSelect("paddat", wattcycle::Kind::Unknown) + "</div></div>";
+  }
+  h += "<label for=npacks>How many batteries</label><select id=npacks name=npacks>";
+  for (int i = 1; i <= wattcycle::MAX_PACKS; i++) h += "<option value=" + std::to_string(i) + (s.packCount == i ? " selected" : "") + ">" + std::to_string(i) + "</option>";
+  h += "</select><p class=help>While fewer are chosen, the bridge adds the strongest WattCycle or JBD batteries it recognises by itself. "
+       "Check they are yours (a neighbour's could be nearby): the address is in the battery app. \"Find out by itself\" works for WattCycle "
+       "and most JBD batteries; pick the type when it doesn't. Up to " + std::to_string(wattcycle::MAX_PACKS) + ".</p>";
   h += "<button type=button class=sec id=bpause>Let the battery app connect (10 min)</button>"
        "<p class=help>A battery takes one Bluetooth connection at a time. While the bridge is reading it, the phone app (WattCycle, Roamer, Xiaoxiang) can't connect.</p></div>";
   return h;
@@ -919,11 +956,39 @@ static esp_err_t handleSave(httpd_req_t* req) {
     S.flip = flip;
     if (nightDim) S.nightStart = nStart, S.nightEnd = nEnd;
 #ifdef GC_BRIDGE
-    if (hasField(body, "npacks")) S.packCount = (uint8_t)constrain(strtol(formField(body, "npacks").c_str(), nullptr, 10), 1L, 4L);
-    if (hasField(body, "packs")) {
-      std::string a = trim(formField(body, "packs"));
-      for (char& c : a) c = (char)tolower((unsigned char)c);
-      S.packAddrs = a.substr(0, 100);
+    if (hasField(body, "pcard")) {
+      // the batteries card: the chosen ones with their type (unless taken off), the ticked ones, a typed address
+      std::string list;
+      char k[12];
+      int removed = 0;
+      for (int i = 0; i < wattcycle::MAX_PACKS; i++) {
+        snprintf(k, sizeof k, "pa%d", i);
+        if (!hasField(body, k)) break;
+        const std::string a = formField(body, k);
+        snprintf(k, sizeof k, "px%d", i);
+        if (hasField(body, k)) {
+          removed++;
+          continue;
+        }
+        snprintf(k, sizeof k, "pt%d", i);
+        list += a + "=" + formField(body, k) + ",";
+      }
+      for (int j = 0; j < 16; j++) {
+        snprintf(k, sizeof k, "padd%d", j);
+        if (!hasField(body, k)) continue;
+        const std::string a = formField(body, k);
+        snprintf(k, sizeof k, "paddt%d", j);
+        list += a + "=" + formField(body, k) + ",";
+      }
+      const std::string typed = trim(formField(body, "padda"));
+      if (!typed.empty()) list += typed + "=" + formField(body, "paddat");
+      std::vector<wattcycle::Wanted> v = wattcycle::parseWanted(list);
+      if ((int)v.size() > wattcycle::MAX_PACKS) v.resize(wattcycle::MAX_PACKS);
+      long n = hasField(body, "npacks") ? strtol(formField(body, "npacks").c_str(), nullptr, 10) : S.packCount;
+      if (removed && n == S.packCount) n = (long)v.size();  // taken off: don't pick it again by itself
+      if ((long)v.size() > n) n = (long)v.size();
+      S.packCount = (uint8_t)constrain(n, 1L, (long)wattcycle::MAX_PACKS);
+      S.packAddrs = wattcycle::joinWanted(v);
     }
     {
       // the thermometers card: the chosen ones (unless taken off), then the ticked new ones

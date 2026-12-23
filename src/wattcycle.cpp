@@ -50,6 +50,7 @@ struct Slot {
   bool connecting = false, ready = false;
   uint16_t hNotify = 0, hWrite = 0, hAuth = 0, hCccd = 0, nextDef = 0xFFFF;
   uint16_t jNotify = 0, jWrite = 0;  // JBD's FF01 / FF02
+  uint16_t gNotify = 0, gWrite = 0;  // the first notify / write characteristics (for a battery chosen as JBD)
   uint16_t defs[32] = {};     // every characteristic's declaration handle
   int nDefs = 0;
   char uuids[64] = "";        // the 16-bit characteristics it has, for the phone page when it's none we know
@@ -98,8 +99,8 @@ static bool parseAddr(const std::string& s, ble_addr_t& a) {
   return true;
 }
 
-static std::vector<std::string> splitAddrs(const std::string& s) {
-  std::vector<std::string> out;
+std::vector<Wanted> parseWanted(const std::string& s) {
+  std::vector<Wanted> out;
   size_t p = 0;
   while (p < s.size()) {
     size_t e = s.find(',', p);
@@ -107,12 +108,36 @@ static std::vector<std::string> splitAddrs(const std::string& s) {
     std::string a = s.substr(p, e - p);
     a.erase(std::remove(a.begin(), a.end(), ' '), a.end());
     for (char& c : a) c = (char)tolower((unsigned char)c);
+    Wanted w;
+    const size_t eq = a.find('=');
+    if (eq != std::string::npos) {
+      const char t = eq + 1 < a.size() ? a[eq + 1] : 0;
+      w.kind = t == 'w' ? Kind::WattCycle : t == 'j' ? Kind::Jbd : Kind::Unknown;
+      a.resize(eq);
+    }
     ble_addr_t t;
-    if (a.size() == 17 && parseAddr(a, t)) out.push_back(a);
+    bool dup = false;
+    for (const auto& x : out) dup = dup || x.addr == a;
+    if (a.size() == 17 && parseAddr(a, t) && !dup) {
+      w.addr = a;
+      out.push_back(w);
+    }
     p = e + 1;
   }
   return out;
 }
+
+std::string joinWanted(const std::vector<Wanted>& v) {
+  std::string s;
+  for (const auto& w : v) {
+    if (!s.empty()) s += ',';
+    s += w.addr;
+    if (w.kind == Kind::WattCycle) s += "=w";
+    if (w.kind == Kind::Jbd) s += "=j";
+  }
+  return s;
+}
+
 
 static Slot* slotByConn(uint16_t conn) {
   for (int i = 0; i < nSlots; i++)
@@ -195,6 +220,11 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     // some Roamers (named RoamXD-..., advertising FA00) may put the same JBD link on FA01 / FA02: tried as JBD
     else if (u == 0xFA01 && !s->jNotify) s->jNotify = chr->val_handle;
     else if (u == 0xFA02 && !s->jWrite) s->jWrite = chr->val_handle;
+    // the first of each that isn't one of Bluetooth's own (0x2Axx)
+    if ((u >> 8) != 0x2A) {
+      if (!s->gNotify && (chr->properties & BLE_GATT_CHR_PROP_NOTIFY)) s->gNotify = chr->val_handle;
+      if (!s->gWrite && (chr->properties & (BLE_GATT_CHR_PROP_WRITE | BLE_GATT_CHR_PROP_WRITE_NO_RSP))) s->gWrite = chr->val_handle;
+    }
     if (u && u != 0x2A00 && u != 0x2A01 && u != 0x2A04 && u != 0x2A05 && u != 0x2AA6 && strlen(s->uuids) < sizeof s->uuids - 6) {
       char b[8];
       snprintf(b, sizeof b, "%s%04X", s->uuids[0] ? " " : "", u);
@@ -203,18 +233,26 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     if (s->nDefs < 32) s->defs[s->nDefs++] = chr->def_handle;
     return 0;
   }
-  if (err->status == BLE_HS_EDONE && !(s->hNotify && s->hWrite) && s->jNotify && s->jWrite) {
-    // a JBD BMS: FF01 / FF02, no hello
-    s->kind = Kind::Jbd;
-    s->hNotify = s->jNotify;
-    s->hWrite = s->jWrite;
-    s->hAuth = 0;
-  } else if (s->hNotify && s->hWrite) {
-    s->kind = Kind::WattCycle;
+  if (err->status != BLE_HS_EDONE) {
+    dropConnection(*s, "Bluetooth trouble while setting up (characteristics).");
+    return 0;
   }
-  if (err->status != BLE_HS_EDONE || !s->hNotify || !s->hWrite) {
+  // the type chosen on the phone page wins; otherwise what it has decides
+  const Kind want = s->pub.chosen;
+  if (want != Kind::Jbd && s->hNotify && s->hWrite) {
+    s->kind = Kind::WattCycle;
+  } else if (want != Kind::WattCycle && s->jNotify && s->jWrite) {
+    s->kind = Kind::Jbd;  // FF01 / FF02 (or FA01 / FA02), no hello
+    s->hNotify = s->jNotify, s->hWrite = s->jWrite, s->hAuth = 0;
+  } else if (want == Kind::Jbd && s->gNotify && s->gWrite) {
+    s->kind = Kind::Jbd;  // chosen as JBD: try its first notify / write pair
+    s->hNotify = s->gNotify, s->hWrite = s->gWrite, s->hAuth = 0;
+  } else {
     char why[128];
-    snprintf(why, sizeof why, "Not a battery the bridge knows (it has %s). Send this line to get it added.", s->uuids[0] ? s->uuids : "no characteristics");
+    if (want == Kind::WattCycle)
+      snprintf(why, sizeof why, "Not a WattCycle (no FFF1/FFF2; it has %s). Try another type.", s->uuids[0] ? s->uuids : "nothing");
+    else
+      snprintf(why, sizeof why, "Not a battery the bridge knows (it has %s). Send this line to get it added.", s->uuids[0] ? s->uuids : "no characteristics");
     dropConnection(*s, why);
     return 0;
   }
@@ -278,6 +316,7 @@ static int onGap(struct ble_gap_event* ev, void* arg) {
       s->conn = ev->connect.conn_handle;
       s->hNotify = s->hWrite = s->hAuth = s->hCccd = 0;
       s->jNotify = s->jWrite = 0;
+      s->gNotify = s->gWrite = 0;
       s->nDefs = 0;
       s->uuids[0] = 0;
       s->kind = Kind::Unknown;
@@ -333,39 +372,38 @@ static int onScan(struct ble_gap_event* ev, void*) {
   else if (ff00 || ((name[0] == 'S' || name[0] == 'D') && name[1] == 'P' && name[2] >= '0' && name[2] <= '9') || !strncasecmp(name, "JBD", 3) ||
            !strncasecmp(name, "xiaoxiang", 9) || !strncasecmp(name, "roam", 4))
     kind = Kind::Jbd;
+  thermo::Sensor th;
+  const bool isThermo = thermo::find(a, th);
   std::lock_guard<std::mutex> g(lock);
-  if (kind == Kind::Unknown) {
-    // not one of ours by the advert, but keep a saved battery's address up to date (the name can come in
-    // a packet of its own)
-    for (int i = 0; i < nSlots; i++)
-      if (!strcmp(slots[i].pub.addr, a)) slots[i].addr = ev->disc.addr, slots[i].typeKnown = true, slots[i].pub.rssi = ev->disc.rssi;
-    return 0;
-  }
-  if (!name[0]) snprintf(name, sizeof name, "%s", kind == Kind::Jbd ? "JBD BMS" : "WattCycle");
   bool found = false;
   for (size_t i = 0; i < seen.size(); i++)
     if (!strcmp(seen[i].addr, a)) {
       seen[i].rssi = ev->disc.rssi;
-      seen[i].kind = kind;
-      if (f.name_len || !seen[i].name[0]) snprintf(seen[i].name, sizeof seen[i].name, "%s", name);
+      if (kind != Kind::Unknown) seen[i].kind = kind;
+      if (name[0]) snprintf(seen[i].name, sizeof seen[i].name, "%s", name);
       seenAddr[i] = ev->disc.addr;
       found = true;
     }
-  if (!found && seen.size() < 12) {
+  // anything with a name (not a thermometer) goes on the list, so a battery the bridge doesn't recognise can
+  // still be chosen on the phone page; one it recognises takes the place of an unknown one when the list is full
+  if (!found && !isThermo && (name[0] || kind != Kind::Unknown)) {
     Seen n;
     snprintf(n.addr, sizeof n.addr, "%s", a);
-    snprintf(n.name, sizeof n.name, "%s", name);
+    snprintf(n.name, sizeof n.name, "%s", name[0] ? name : kind == Kind::Jbd ? "JBD BMS" : "WattCycle");
     n.rssi = ev->disc.rssi;
     n.kind = kind;
-    seen.push_back(n);
-    seenAddr.push_back(ev->disc.addr);
+    int put = seen.size() < 24 ? (int)seen.size() : -1;
+    for (size_t i = 0; put < 0 && kind != Kind::Unknown && i < seen.size(); i++)
+      if (seen[i].kind == Kind::Unknown) put = (int)i;
+    if (put == (int)seen.size()) seen.push_back(n), seenAddr.push_back(ev->disc.addr);
+    else if (put >= 0) seen[put] = n, seenAddr[put] = ev->disc.addr;
   }
   for (int i = 0; i < nSlots; i++)
     if (!strcmp(slots[i].pub.addr, a)) {
       slots[i].addr = ev->disc.addr;
       slots[i].typeKnown = true;
       slots[i].pub.rssi = ev->disc.rssi;
-      if (f.name_len || !slots[i].pub.name[0]) snprintf(slots[i].pub.name, sizeof slots[i].pub.name, "%s", name);
+      if (name[0]) snprintf(slots[i].pub.name, sizeof slots[i].pub.name, "%s", name);
       if (slots[i].pub.kind == Kind::Unknown) slots[i].pub.kind = kind;
     }
   return 0;
@@ -503,7 +541,7 @@ static void poll(Slot& s) {
 // ---- the task -----------------------------------------------------------------------------------
 /** Settings changed: let go of every battery and make the slots again from the saved addresses. */
 static void syncSlots(const std::string& addrs) {
-  const std::vector<std::string> want = splitAddrs(addrs);
+  const std::vector<Wanted> want = parseWanted(addrs);
   for (int i = 0; i < nSlots; i++)
     if (slots[i].conn != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(slots[i].conn, BLE_ERR_REM_USER_CONN_TERM);
   for (int t = 0; t < 30; t++) {  // up to 3 s for the disconnects to come through
@@ -521,15 +559,16 @@ static void syncSlots(const std::string& addrs) {
     s.~Slot();
     new (&s) Slot();
     s.got = sem;
-    snprintf(s.pub.addr, sizeof s.pub.addr, "%s", w.c_str());
-    parseAddr(w, s.addr);
+    snprintf(s.pub.addr, sizeof s.pub.addr, "%s", w.addr.c_str());
+    parseAddr(w.addr, s.addr);
+    s.pub.chosen = s.pub.kind = w.kind;
     for (size_t k = 0; k < seen.size(); k++)
-      if (w == seen[k].addr) {
+      if (w.addr == seen[k].addr) {
         s.addr = seenAddr[k];
         s.typeKnown = true;
         s.pub.rssi = seen[k].rssi;
         snprintf(s.pub.name, sizeof s.pub.name, "%s", seen[k].name);
-        s.pub.kind = seen[k].kind;
+        if (w.kind == Kind::Unknown) s.pub.kind = seen[k].kind;
       }
     snprintf(s.pub.problem, sizeof s.pub.problem, "Looking for it...");
     nSlots++;
@@ -538,7 +577,7 @@ static void syncSlots(const std::string& addrs) {
 
 /** Fewer batteries saved than wanted: save the strongest batteries heard that aren't saved yet. */
 static void adoptNearby(const Settings& st) {
-  std::vector<std::string> have = splitAddrs(st.packAddrs);
+  std::vector<Wanted> have = parseWanted(st.packAddrs);
   if ((int)have.size() >= st.packCount) return;
   std::vector<Seen> s;
   {
@@ -549,15 +588,18 @@ static void adoptNearby(const Settings& st) {
   bool added = false;
   for (const Seen& x : s) {
     if ((int)have.size() >= st.packCount) break;
-    if (std::find(have.begin(), have.end(), std::string(x.addr)) != have.end()) continue;
-    have.push_back(x.addr);
+    if (x.kind == Kind::Unknown) continue;  // only ones it recognises are picked by themselves
+    bool dup = false;
+    for (const auto& w : have) dup = dup || w.addr == x.addr;
+    if (dup) continue;
+    Wanted w;
+    w.addr = x.addr;
+    have.push_back(w);
     added = true;
     ESP_LOGI(TAG, "using %s (%s, %d dBm)", x.addr, x.name, x.rssi);
   }
   if (!added) return;
-  std::string joined;
-  for (const auto& a : have) joined += (joined.empty() ? "" : ",") + a;
-  net::setPackAddrs(joined);
+  net::setPackAddrs(joinWanted(have));
 }
 
 static void task(void*) {
