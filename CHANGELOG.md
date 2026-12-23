@@ -2,6 +2,13 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.10 (2026-12-23)
+
+**Battery bridge: more Roamer batteries.** Roamers named "RoamXD-..." that advertise the Bluetooth service FA00 are
+now picked up too (seen in the owner's scan). If a battery connects but isn't one the bridge can read, the page
+now lists what it offers, so it can be added. Remember to set **How many batteries** to the total (e.g. 4 with two
+WattCycles and two Roamers): the bridge stops looking once it has that many.
+
 ## 0.7.9 (2026-12-22)
 
 **Battery bridge: AC charging times.** A new card on the bridge's page: "Only charge from AC between" two times

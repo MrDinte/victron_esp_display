@@ -64,14 +64,17 @@ Up to 6 thermometers.
 
 Batteries with a JBD (Jiabaida / Xiaoxiang) Bluetooth BMS are read too, mixed with WattCycles if you
 like (4 batteries at most). The bridge picks them up by name (SP04S..., DP04S..., JBD..., xiaoxiang...,
-Roamer...) or by the JBD Bluetooth service FF00, the same way as WattCycles: set **How many batteries**
+Roamer..., RoamXD-...) or by the Bluetooth service FF00 (or FA00, 0.7.10), the same way as WattCycles: set **How many batteries**
 to the total, or paste the addresses. They show on the Cerbo as **Roamer 1** (when the battery's
 Bluetooth name says Roamer) or **JBD 1**; the two together as **Battery bank**. JBD batteries have no
 health figure and no BMS/board temperature, only their own temperature sensors.
 
 Not tried on a real Roamer yet. If one doesn't show under "Heard nearby", paste its Bluetooth address
 (from the Roamer app, or a Bluetooth scanner app) into the addresses box. If it connects but says
-"doesn't look like a WattCycle or JBD battery", it's not a JBD BMS: tell Claude its name.
+"Not a battery the bridge knows (it has ...)", send Claude that whole line: it lists what the battery offers.
+
+Bluetooth reach is short: at -95 dBm or weaker in a scanner app (one bar) the bridge may not hold a link.
+Move the bridge closer to the batteries if they come and go.
 
 ## AC charging times (0.7.9)
 

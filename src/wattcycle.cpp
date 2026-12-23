@@ -52,6 +52,7 @@ struct Slot {
   uint16_t jNotify = 0, jWrite = 0;  // JBD's FF01 / FF02
   uint16_t defs[32] = {};     // every characteristic's declaration handle
   int nDefs = 0;
+  char uuids[64] = "";        // the 16-bit characteristics it has, for the phone page when it's none we know
   Kind kind = Kind::Unknown;  // found from the characteristics once connected
   uint8_t head = 0;           // WattCycle: 0x7E or 0x1E once known
   uint32_t retryAt = 0, readyAt = 0, lastPoll = 0;
@@ -76,7 +77,7 @@ const char* kindName(Kind k, const char* name) {
   if (k == Kind::WattCycle) return "WattCycle";
   if (k != Kind::Jbd) return "battery";
   for (const char* p = name; p && *p; p++)
-    if (!strncasecmp(p, "roamer", 6)) return "Roamer";
+    if (!strncasecmp(p, "roam", 4)) return "Roamer";
   return "JBD";
 }
 static uint8_t ownAddrType = 0;
@@ -191,6 +192,14 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     else if (u == 0xFFFA) s->hAuth = chr->val_handle;
     else if (u == 0xFF01) s->jNotify = chr->val_handle;
     else if (u == 0xFF02) s->jWrite = chr->val_handle;
+    // some Roamers (named RoamXD-..., advertising FA00) may put the same JBD link on FA01 / FA02: tried as JBD
+    else if (u == 0xFA01 && !s->jNotify) s->jNotify = chr->val_handle;
+    else if (u == 0xFA02 && !s->jWrite) s->jWrite = chr->val_handle;
+    if (u && u != 0x2A00 && u != 0x2A01 && u != 0x2A04 && u != 0x2A05 && u != 0x2AA6 && strlen(s->uuids) < sizeof s->uuids - 6) {
+      char b[8];
+      snprintf(b, sizeof b, "%s%04X", s->uuids[0] ? " " : "", u);
+      strcat(s->uuids, b);
+    }
     if (s->nDefs < 32) s->defs[s->nDefs++] = chr->def_handle;
     return 0;
   }
@@ -204,7 +213,9 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     s->kind = Kind::WattCycle;
   }
   if (err->status != BLE_HS_EDONE || !s->hNotify || !s->hWrite) {
-    dropConnection(*s, "This doesn't look like a WattCycle or JBD battery (no FFF1/FFF2 or FF01/FF02).");
+    char why[128];
+    snprintf(why, sizeof why, "Not a battery the bridge knows (it has %s). Send this line to get it added.", s->uuids[0] ? s->uuids : "no characteristics");
+    dropConnection(*s, why);
     return 0;
   }
   {
@@ -268,6 +279,7 @@ static int onGap(struct ble_gap_event* ev, void* arg) {
       s->hNotify = s->hWrite = s->hAuth = s->hCccd = 0;
       s->jNotify = s->jWrite = 0;
       s->nDefs = 0;
+      s->uuids[0] = 0;
       s->kind = Kind::Unknown;
       s->haveProduct = false;
       s->nextDef = 0xFFFF;
@@ -312,14 +324,14 @@ static int onScan(struct ble_gap_event* ev, void*) {
   thermo::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
   struct ble_hs_adv_fields f;
   if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data)) return 0;
-  bool ff00 = false;  // JBD's service
-  for (int i = 0; i < f.num_uuids16; i++) ff00 = ff00 || f.uuids16[i].value == 0xFF00;
+  bool ff00 = false;  // JBD's service (FA00: RoamXD-... Roamers, owner's scan 2026-12-23)
+  for (int i = 0; i < f.num_uuids16; i++) ff00 = ff00 || f.uuids16[i].value == 0xFF00 || f.uuids16[i].value == 0xFA00;
   char name[24] = "";
   if (f.name && f.name_len) snprintf(name, sizeof name, "%.*s", (int)std::min<int>(f.name_len, sizeof name - 1), (const char*)f.name);
   Kind kind = Kind::Unknown;
   if (!strncmp(name, "XDZN", 4) || !strncmp(name, "WT", 2)) kind = Kind::WattCycle;
   else if (ff00 || ((name[0] == 'S' || name[0] == 'D') && name[1] == 'P' && name[2] >= '0' && name[2] <= '9') || !strncasecmp(name, "JBD", 3) ||
-           !strncasecmp(name, "xiaoxiang", 9) || !strncasecmp(name, "roamer", 6))
+           !strncasecmp(name, "xiaoxiang", 9) || !strncasecmp(name, "roam", 4))
     kind = Kind::Jbd;
   std::lock_guard<std::mutex> g(lock);
   if (kind == Kind::Unknown) {
