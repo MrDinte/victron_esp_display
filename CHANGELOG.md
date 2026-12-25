@@ -2,6 +2,14 @@
 
 Updates come over the air: the red dot on Settings means a new version is ready. Tap to install; it never installs by itself.
 
+## 0.7.13 (2026-12-25)
+
+**Battery bridge: Roamer SMART2 / SMART3 batteries.** These use the Basen BMS protocol (Bluetooth service FA00, names
+like "RoamXD-..."), not JBD's. The bridge now reads them: voltage, current, charge, Ah left, design and real capacity,
+cycles, 4 temperatures, cell voltages, balancing, protections and warnings. A new battery type **Basen (Roamer SMART2 /
+SMART3)** on the bridge's page; "Find out by itself" picks it too. A Roamer already set to JBD: change it to Basen or
+"Find out by itself". Protocol from syssi/esphome-basen-bms (Apache-2.0). Not tried on a real Roamer yet.
+
 ## 0.7.12 (2026-12-23)
 
 **Battery bridge:** the Batteries card lists the batteries it recognises first (in a caravan park, stronger phones and

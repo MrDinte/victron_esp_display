@@ -6,8 +6,9 @@
 // fewer than Settings::packCount are saved, the bridge also picks the strongest batteries it recognises (WattCycle:
 // names starting XDZN or WT; JBD: service FF00/FA00 advertised, or names starting SP/DP + digit, JBD, xiaoxiang,
 // Roam) and saves them, so it keeps to the same batteries from then on, not a neighbour's.
-// Unless chosen, the kind shows once connected (FFF1/FFF2 = WattCycle, FF01/FF02 = JBD); a battery chosen as JBD
-// without FF01/FF02 is tried on its first notify and write characteristics. Each battery is asked for its readings every 5 seconds over its own connection.
+// Unless chosen, the kind shows once connected (FFF1/FFF2 = WattCycle, FF01/FF02 = JBD, FA01/FA02 = Basen: Roamer
+// SMART2/3); a battery chosen as JBD or Basen without its usual characteristics is tried on its first notify and
+// write ones. Each battery is asked for its readings every 5 seconds over its own connection.
 // A WattCycle takes one Bluetooth connection at a time: while the bridge holds it, the phone app
 // can't connect (pauseFor() lets go for a while).
 #pragma once
@@ -23,8 +24,8 @@ namespace wattcycle {
 constexpr int MAX_PACKS = 4;
 
 enum class Link { Looking, Connecting, Connected, Reading, Paused };
-enum class Kind : uint8_t { Unknown, WattCycle, Jbd };
-/** "WattCycle", "JBD", "Roamer" (a JBD whose name says Roamer), "battery". */
+enum class Kind : uint8_t { Unknown, WattCycle, Jbd, Basen };
+/** "WattCycle", "JBD", "Basen", "Roamer" (a JBD or Basen whose name says Roam), "battery". */
 const char* kindName(Kind k, const char* name);
 
 struct PackState {

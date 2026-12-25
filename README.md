@@ -82,7 +82,7 @@ with a JSON feed at `/api/live` for scripts or Home Assistant.
 
 ## Bluetooth batteries: the battery bridge
 
-WattCycle batteries, and batteries with a JBD Bluetooth BMS (Roamer, Xiaoxiang and many more), only talk
+WattCycle batteries, and batteries with a JBD Bluetooth BMS (Xiaoxiang and many more) or a Basen one (Roamer SMART2/3), only talk
 Bluetooth, and the Cerbo can't read them. The **battery bridge** is a
 small ESP32-S3 board (no screen) that sits near the batteries, reads their BMS over Bluetooth and
 passes everything to the GX device. From then on the batteries are on the Cerbo, in VRM (with graphs)
@@ -122,9 +122,9 @@ with an external antenna reaches further), a USB cable, and a computer with Chro
    isn't found: hold **BOOT**, tap **RST**, let go and try again (or try the board's other USB port).
 3. **Set it up from your phone.** Join the Wi-Fi **VicTouch-Bridge**. Enter your Wi-Fi, the GX
    device's IP address (and the GX password if you use one) and how many batteries you have. Save.
-4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle or JBD (Roamer) batteries and
+4. **The bridge finds the batteries by itself.** It picks the nearest WattCycle, JBD or Basen (Roamer) batteries and
    remembers them, so a neighbour's batteries are never read by mistake. Or choose them yourself on the
-   bridge's page: it lists every Bluetooth device it hears; tick yours and pick the type (WattCycle or JBD).
+   bridge's page: it lists every Bluetooth device it hears; tick yours and pick the type (WattCycle, JBD or Basen).
 5. **On the Cerbo** they appear as **WattCycle 1**, **WattCycle 2** and **WattCycle bank** (the
    two together). Without a SmartShunt, choose **WattCycle bank** under **Settings → System setup →
    Battery monitor** to use it for the system's charge level.
@@ -134,7 +134,7 @@ Good to know:
 
 - **AC charging times** (bridge's page): charge from AC only between set hours, with a low-battery safety net. The
   bridge turns the MultiPlus's charge current down to 0 outside them; untick to go back to normal.
-- **JBD batteries** (Roamer etc.) show on the Cerbo as **Roamer 1** / **JBD 1**, mixed with WattCycles
+- **JBD and Basen batteries** (Roamer etc.) show on the Cerbo as **Roamer 1** / **JBD 1** / **Basen 1**, mixed with WattCycles
   if you have both, and **Battery bank** for them together.
 - **The battery's phone app** (WattCycle, Roamer) can't connect while the bridge is reading it (a battery
   takes one Bluetooth connection at a time). Press **Let the battery app connect (10 min)** on the
