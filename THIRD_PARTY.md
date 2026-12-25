@@ -12,6 +12,7 @@
 | [govee-ble](https://github.com/Bluetooth-Devices/govee-ble) | the Govee thermometer advert formats and the test adverts in `tools/test_thermo.cpp` (no code copied) | MIT |
 | [inkbird-ble](https://github.com/Bluetooth-Devices/inkbird-ble) | the Inkbird IBS-TH2 / IBS-TH advert format and the test adverts in `tools/test_thermo.cpp` (no code copied) | MIT |
 | [wattcycle_ble](https://github.com/qume/wattcycle_ble) | the WattCycle BMS protocol notes and the test frames in `tools/test_wattcycle.cpp` (no code copied) | MIT |
+| [esphome-basen-bms](https://github.com/syssi/esphome-basen-bms) | the Basen BMS protocol (Roamer SMART2/3) and the test frames in `tools/test_basen.cpp`; `src/basen_proto.cpp` is written from its protocol description | Apache-2.0 |
 | [GridCheck_Screen](https://github.com/MrDinte/GridCheck_Screen) | the board drivers, settings page, signed updates, data logger and PC preview this project started from | same author |
 
 Victron's MQTT topics are documented in [dbus-flashmq](https://github.com/victronenergy/dbus-flashmq).

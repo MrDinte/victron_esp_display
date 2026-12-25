@@ -60,6 +60,13 @@ app like Fing) and open its IP address. `http://victouch-bridge` may work on som
 Also supported: Inkbird IBS-TH, and Govee H5072, H5074, H5075, H5100-H5105, H5174, H5177, H5179.
 Up to 6 thermometers.
 
+## Roamer SMART2 / SMART3: Basen (0.7.13)
+
+These Roamers (Bluetooth name "RoamXD-...", service FA00) use the Basen BMS protocol, not JBD's. The bridge reads them
+since 0.7.13: on the **Batteries** card tick it and set **Type** to **Basen (Roamer SMART2 / SMART3)**, or leave "Find
+out by itself". One set to JBD before: change it. Close the Roamer app first (one connection at a time). Not tried on a
+real one yet; the protocol comes from syssi/esphome-basen-bms.
+
 ## JBD batteries (Roamer and others, 0.7.7)
 
 Batteries with a JBD (Jiabaida / Xiaoxiang) Bluetooth BMS are read too, mixed with WattCycles if you

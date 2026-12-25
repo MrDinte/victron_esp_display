@@ -1,4 +1,4 @@
-// Reads WattCycle and JBD batteries over Bluetooth (see wattcycle.h). NimBLE host, central role.
+// Reads WattCycle, JBD and Basen batteries over Bluetooth (see wattcycle.h). NimBLE host, central role.
 //
 // WattCycle, per battery: connect -> bigger MTU -> find FFF1 (notify), FFF2 (write) and FFFA (auth) ->
 // turn on notifications -> write "HiLink" to FFFA -> find out whether it wants frames starting
@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "thermo.h"
 #include "host/ble_hs.h"
+#include "basen_proto.h"
 #include "jbd_proto.h"
 #include "host/util/util.h"
 #include "net.h"
@@ -50,6 +51,7 @@ struct Slot {
   bool connecting = false, ready = false;
   uint16_t hNotify = 0, hWrite = 0, hAuth = 0, hCccd = 0, nextDef = 0xFFFF;
   uint16_t jNotify = 0, jWrite = 0;  // JBD's FF01 / FF02
+  uint16_t bNotify = 0, bWrite = 0;  // Basen's FA01 / FA02
   uint16_t gNotify = 0, gWrite = 0;  // the first notify / write characteristics (for a battery chosen as JBD)
   uint16_t defs[32] = {};     // every characteristic's declaration handle
   int nDefs = 0;
@@ -76,10 +78,10 @@ static std::vector<ble_addr_t> seenAddr;
 
 const char* kindName(Kind k, const char* name) {
   if (k == Kind::WattCycle) return "WattCycle";
-  if (k != Kind::Jbd) return "battery";
+  if (k != Kind::Jbd && k != Kind::Basen) return "battery";
   for (const char* p = name; p && *p; p++)
     if (!strncasecmp(p, "roam", 4)) return "Roamer";
-  return "JBD";
+  return k == Kind::Jbd ? "JBD" : "Basen";
 }
 static uint8_t ownAddrType = 0;
 static volatile bool synced = false;
@@ -112,7 +114,7 @@ std::vector<Wanted> parseWanted(const std::string& s) {
     const size_t eq = a.find('=');
     if (eq != std::string::npos) {
       const char t = eq + 1 < a.size() ? a[eq + 1] : 0;
-      w.kind = t == 'w' ? Kind::WattCycle : t == 'j' ? Kind::Jbd : Kind::Unknown;
+      w.kind = t == 'w' ? Kind::WattCycle : t == 'j' ? Kind::Jbd : t == 'b' ? Kind::Basen : Kind::Unknown;
       a.resize(eq);
     }
     ble_addr_t t;
@@ -134,6 +136,7 @@ std::string joinWanted(const std::vector<Wanted>& v) {
     s += w.addr;
     if (w.kind == Kind::WattCycle) s += "=w";
     if (w.kind == Kind::Jbd) s += "=j";
+    if (w.kind == Kind::Basen) s += "=b";
   }
   return s;
 }
@@ -217,9 +220,9 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
     else if (u == 0xFFFA) s->hAuth = chr->val_handle;
     else if (u == 0xFF01) s->jNotify = chr->val_handle;
     else if (u == 0xFF02) s->jWrite = chr->val_handle;
-    // some Roamers (named RoamXD-..., advertising FA00) may put the same JBD link on FA01 / FA02: tried as JBD
-    else if (u == 0xFA01 && !s->jNotify) s->jNotify = chr->val_handle;
-    else if (u == 0xFA02 && !s->jWrite) s->jWrite = chr->val_handle;
+    // Basen (Roamer SMART2/3, named RoamXD-..., service FA00)
+    else if (u == 0xFA01) s->bNotify = chr->val_handle;
+    else if (u == 0xFA02) s->bWrite = chr->val_handle;
     // the first of each that isn't one of Bluetooth's own (0x2Axx)
     if ((u >> 8) != 0x2A) {
       if (!s->gNotify && (chr->properties & BLE_GATT_CHR_PROP_NOTIFY)) s->gNotify = chr->val_handle;
@@ -239,13 +242,17 @@ static int onChr(uint16_t conn, const struct ble_gatt_error* err, const struct b
   }
   // the type chosen on the phone page wins; otherwise what it has decides
   const Kind want = s->pub.chosen;
-  if (want != Kind::Jbd && s->hNotify && s->hWrite) {
+  const bool any = want == Kind::Unknown;
+  if ((any || want == Kind::WattCycle) && s->hNotify && s->hWrite) {
     s->kind = Kind::WattCycle;
-  } else if (want != Kind::WattCycle && s->jNotify && s->jWrite) {
-    s->kind = Kind::Jbd;  // FF01 / FF02 (or FA01 / FA02), no hello
+  } else if ((any || want == Kind::Jbd) && s->jNotify && s->jWrite) {
+    s->kind = Kind::Jbd;  // FF01 / FF02, no hello
     s->hNotify = s->jNotify, s->hWrite = s->jWrite, s->hAuth = 0;
-  } else if (want == Kind::Jbd && s->gNotify && s->gWrite) {
-    s->kind = Kind::Jbd;  // chosen as JBD: try its first notify / write pair
+  } else if ((any || want == Kind::Basen) && s->bNotify && s->bWrite) {
+    s->kind = Kind::Basen;  // FA01 / FA02, no hello
+    s->hNotify = s->bNotify, s->hWrite = s->bWrite, s->hAuth = 0;
+  } else if ((want == Kind::Jbd || want == Kind::Basen) && s->gNotify && s->gWrite) {
+    s->kind = want;  // chosen: try its first notify / write pair
     s->hNotify = s->gNotify, s->hWrite = s->gWrite, s->hAuth = 0;
   } else {
     char why[128];
@@ -275,10 +282,10 @@ static int onMtu(uint16_t conn, const struct ble_gatt_error*, uint16_t, void*) {
 
 static void onNotify(Slot& s, const uint8_t* d, size_t n) {
   std::lock_guard<std::mutex> g(lock);
-  const bool jbdFrames = s.kind == Kind::Jbd;
+  const bool jbdFrames = s.kind == Kind::Jbd, basenFrames = s.kind == Kind::Basen;
   if (s.rxLen == 0) {
     // an answer starts with its head byte; skip anything else
-    while (n && (jbdFrames ? d[0] != 0xDD : d[0] != 0x7E && d[0] != 0x1E)) d++, n--;
+    while (n && (jbdFrames ? d[0] != 0xDD : basenFrames ? d[0] != 0x3A && d[0] != 0x3B : d[0] != 0x7E && d[0] != 0x1E)) d++, n--;
     if (!n) return;
   }
   if (s.rxLen + n > sizeof s.rx) {
@@ -287,8 +294,8 @@ static void onNotify(Slot& s, const uint8_t* d, size_t n) {
   }
   memcpy(s.rx + s.rxLen, d, n);
   s.rxLen += n;
-  if (s.rxLen < (jbdFrames ? 4u : 8u)) return;
-  const size_t want = jbdFrames ? jbd::frameLength(s.rx, s.rxLen) : frameLength(s.rx, s.rxLen);
+  if (s.rxLen < (jbdFrames || basenFrames ? 4u : 8u)) return;
+  const size_t want = jbdFrames ? jbd::frameLength(s.rx, s.rxLen) : basenFrames ? basen::frameLength(s.rx, s.rxLen) : frameLength(s.rx, s.rxLen);
   if (!want || want > sizeof s.rx) {
     s.rxLen = 0;
     return;
@@ -317,6 +324,7 @@ static int onGap(struct ble_gap_event* ev, void* arg) {
       s->hNotify = s->hWrite = s->hAuth = s->hCccd = 0;
       s->jNotify = s->jWrite = 0;
       s->gNotify = s->gWrite = 0;
+      s->bNotify = s->bWrite = 0;
       s->nDefs = 0;
       s->uuids[0] = 0;
       s->kind = Kind::Unknown;
@@ -363,14 +371,15 @@ static int onScan(struct ble_gap_event* ev, void*) {
   thermo::heard(a, ev->disc.rssi, ev->disc.data, ev->disc.length_data);
   struct ble_hs_adv_fields f;
   if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data)) return 0;
-  bool ff00 = false;  // JBD's service (FA00: RoamXD-... Roamers, owner's scan 2026-12-23)
-  for (int i = 0; i < f.num_uuids16; i++) ff00 = ff00 || f.uuids16[i].value == 0xFF00 || f.uuids16[i].value == 0xFA00;
+  bool ff00 = false, fa00 = false;  // JBD's service; Basen's (RoamXD-... Roamers)
+  for (int i = 0; i < f.num_uuids16; i++) ff00 = ff00 || f.uuids16[i].value == 0xFF00, fa00 = fa00 || f.uuids16[i].value == 0xFA00;
   char name[24] = "";
   if (f.name && f.name_len) snprintf(name, sizeof name, "%.*s", (int)std::min<int>(f.name_len, sizeof name - 1), (const char*)f.name);
   Kind kind = Kind::Unknown;
   if (!strncmp(name, "XDZN", 4) || !strncmp(name, "WT", 2)) kind = Kind::WattCycle;
+  else if (fa00 || (!ff00 && !strncasecmp(name, "roam", 4))) kind = Kind::Basen;
   else if (ff00 || ((name[0] == 'S' || name[0] == 'D') && name[1] == 'P' && name[2] >= '0' && name[2] <= '9') || !strncasecmp(name, "JBD", 3) ||
-           !strncasecmp(name, "xiaoxiang", 9) || !strncasecmp(name, "roam", 4))
+           !strncasecmp(name, "xiaoxiang", 9))
     kind = Kind::Jbd;
   thermo::Sensor th;
   const bool isThermo = thermo::find(a, th);
@@ -389,7 +398,7 @@ static int onScan(struct ble_gap_event* ev, void*) {
   if (!found && !isThermo && (name[0] || kind != Kind::Unknown)) {
     Seen n;
     snprintf(n.addr, sizeof n.addr, "%s", a);
-    snprintf(n.name, sizeof n.name, "%s", name[0] ? name : kind == Kind::Jbd ? "JBD BMS" : "WattCycle");
+    snprintf(n.name, sizeof n.name, "%s", name[0] ? name : kind == Kind::Jbd ? "JBD BMS" : kind == Kind::Basen ? "Basen BMS" : "WattCycle");
     n.rssi = ev->disc.rssi;
     n.kind = kind;
     int put = seen.size() < 24 ? (int)seen.size() : -1;
@@ -492,9 +501,56 @@ static void pollJbd(Slot& s) {
   s.pub.w = w;
 }
 
+/** A Basen BMS (Roamer SMART2/3): asks for `type` and checks the answer. */
+static bool askBasen(Slot& s, uint8_t type, uint8_t* out, const uint8_t*& data, size_t& len) {
+  uint8_t req[9];
+  size_t n = 0, rl = basen::buildRead(type, req);
+  uint8_t t;
+  return send(s, req, rl, out, n) && basen::parseFrame(out, n, t, data, len) && t == type;
+}
+
+static void pollBasen(Slot& s) {
+  static uint8_t f[320];
+  const uint8_t* d;
+  size_t dl;
+  Reading r;
+  Warnings w;
+  {
+    std::lock_guard<std::mutex> g(lock);
+    r = s.pub.r;  // capacity, cycles and cells are kept until asked again
+    w = s.pub.w;
+  }
+  if (!askBasen(s, basen::T_STATUS, f, d, dl) || !basen::parseStatus(d, dl, r, w)) {
+    if (++s.fails >= 4) dropConnection(s, s.pub.updatedMs ? "It stopped answering; connecting again."
+                                                         : "Connected, but it doesn't answer. Is the battery's phone app connected?");
+    return;
+  }
+  const bool slow = s.polls++ % WARN_EVERY == 0;  // every 30 s
+  if ((slow || std::isnan(r.designAh)) && askBasen(s, basen::T_INFO, f, d, dl)) basen::parseInfo(d, dl, r);
+  if (askBasen(s, basen::T_CELLS1, f, d, dl)) {
+    for (float& v : r.cellV) v = NAN;
+    r.cells = 0;
+    if (basen::parseCells(basen::T_CELLS1, d, dl, r) == 12 && askBasen(s, basen::T_CELLS2, f, d, dl)) basen::parseCells(basen::T_CELLS2, d, dl, r);
+  }
+  uint32_t bits;
+  if (slow && askBasen(s, basen::T_BALANCE, f, d, dl) && basen::parseBalancing(d, dl, bits)) w.balancing = bits;
+  if (!s.haveProduct) {
+    std::lock_guard<std::mutex> g(lock);
+    snprintf(s.pub.p.firmware, sizeof s.pub.p.firmware, "Basen BMS");
+    s.haveProduct = true;
+  }
+  gotReading(s, r);
+  std::lock_guard<std::mutex> g(lock);
+  s.pub.w = w;
+}
+
 static void poll(Slot& s) {
   if (s.kind == Kind::Jbd) {
     pollJbd(s);
+    return;
+  }
+  if (s.kind == Kind::Basen) {
+    pollBasen(s);
     return;
   }
   static uint8_t f[320];
